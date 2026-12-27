@@ -42,6 +42,10 @@ class PortableTest(unittest.TestCase):
 
     def test_export_of_one_installation_is_imported_into_the_next(self):
         out = Path(self.tmp.name) / "out"
+        store = Store(self.old.database)
+        store.settings_set({"writes": json.dumps({"user": "writer", "switches": {"one": "192.0.2.1"}}),
+                            "poe_pending": "x", "baseline_writes": json.dumps({"one": "192.0.2.1"})})
+        store.close()
         name = portable.make(self.old, self.old.config_path, PASSWORD, out)
         with self.assertRaises(backup.BackupError):
             portable.take_import(self.new, str(out / name), "wrong-password")
@@ -49,6 +53,11 @@ class PortableTest(unittest.TestCase):
         self.assertFalse(portable.apply_import(data), "nothing is waiting after a refused file")
         portable.take_import(self.new, str(out / name), PASSWORD)
         self.assertTrue(portable.apply_import(data))
+        with sqlite3.connect(self.new.database) as db:
+            writes = json.loads(db.execute("SELECT value FROM settings WHERE key='writes'").fetchone()[0])
+            db.execute("DELETE FROM settings WHERE key='writes'")
+        db.close()
+        self.assertEqual(writes, {"user": "writer", "switches": {}}, "may write nowhere until allowed here")
         ui = settings.stored(self.new.database)
         self.assertEqual(ui["title"], "Old place")
         self.assertEqual(ui["auth"], {"otp": "optional", "password_min": 12}, "the login rules of this computer stay")

@@ -79,7 +79,7 @@ Open the page of a switch and press **↻ Refresh** in the *Front panel* card.
 - The port colours and the VLAN list of a port then show the colour and type.
 - *Admin > Baseline > SNMP* shows the result below the *Test* button, for example `Stage left: 5 VLAN colours read`. The
   default VLAN is not counted: it keeps the app's own colour.
-- The overview page *VLANs* does **not** show these types and colours (0.3.0-beta).
+- The overview page *VLANs* shows them too (not in 0.3.0-beta). Where two sites differ, choose one site to see its own.
 
 ## From the program code, not tried
 

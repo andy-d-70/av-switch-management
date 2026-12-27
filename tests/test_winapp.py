@@ -1,5 +1,8 @@
+import json
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -11,6 +14,28 @@ class WinAppTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.data = Path(self.tmp.name)
+
+    def test_another_program_on_the_port_is_not_taken_for_the_app(self):
+        def server(body: bytes):
+            class Answer(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def log_message(self, *args):
+                    pass
+
+            web = HTTPServer(("127.0.0.1", 0), Answer)
+            threading.Thread(target=web.serve_forever, daemon=True).start()
+            self.addCleanup(web.server_close)
+            self.addCleanup(web.shutdown)
+            return web.server_port
+
+        self.assertTrue(winapp.ours(server(json.dumps({"sso": "", "reset": False}).encode())))
+        self.assertFalse(winapp.ours(server(b"<html>something else</html>")))
+        self.assertFalse(winapp.ours(server(b"[]")))
 
     def test_first_start_writes_a_config_only_this_computer_can_use(self):
         path = winapp.write_config(self.data, 8999)

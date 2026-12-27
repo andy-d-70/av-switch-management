@@ -65,7 +65,7 @@
  "only administrators change the STP baseline": "nur Administratoren ändern die STP-Baseline",
  "only administrators ignore spanning tree warnings": "nur Administratoren ignorieren Spanning-Tree-Warnungen",
  "Only ticked settings are checked by the STP advisor. Nothing is written to a switch here.": "Der STP-Ratgeber prüft nur die angehakten Einstellungen. Hier wird nichts auf einen Switch geschrieben.",
- "Optional. An account of the lowest level (read only) on the switches. Used only when an administrator presses Refresh.": "Optional. Ein Konto der niedrigsten Stufe (nur Lesen) auf den Switches. Nur benutzt, wenn ein Administrator auf Aktualisieren drückt.",
+ "Optional. An account of the lowest level (read only) on the switches. Used only when an administrator presses Refresh on the page of a switch.": "Optional. Ein Konto der niedrigsten Stufe (nur Lesen) auf den Switches. Nur benutzt, wenn ein Administrator auf der Seite eines Switches auf Aktualisieren drückt.",
  "Password for the file": "Passwort für die Datei",
  "Password of the file": "Passwort der Datei",
  "Rename …": "Umbenennen …",

@@ -33,7 +33,9 @@ PENDING = "import-pending"
 # what stays behind of an import: logins of the other installation, and what would make this one send to its servers
 FORGET = ("DELETE FROM sessions", "DELETE FROM users", "DELETE FROM user_otp", "DELETE FROM user_ips",
           "DELETE FROM settings WHERE key IN ('mail', 'routing', 'traps', 'syslog_receiver', 'syslog', 'syslog_cursor', "
-          "'lockout_failures', 'lockout_minutes')")
+          "'lockout_failures', 'lockout_minutes', "
+          # permissions to change switches are given per installation; an unfinished write is not to be taken up here
+          "'poe_pending', 'baseline_writes')")
 
 
 def data_folder(cfg) -> Path:
@@ -98,6 +100,13 @@ def adopt(folder: Path, auth: dict[str, Any] | None) -> None:
             except sqlite3.OperationalError as exc:
                 if "no such table" not in str(exc):
                     raise
+        try:
+            found = db.execute("SELECT value FROM settings WHERE key='writes'").fetchone()
+        except sqlite3.OperationalError:
+            found = None
+        if found:                               # the write user stays, on which switches it may write does not
+            db.execute("UPDATE settings SET value=? WHERE key='writes'",
+                       (json.dumps({**json.loads(found[0]), "switches": {}}),))
         if ui is not None:
             ui.pop("backup", None)
             ui.pop("auth", None)

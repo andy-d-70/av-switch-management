@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import http.client
+import json
 import logging
 import logging.handlers
 import signal
@@ -61,6 +63,20 @@ def listening(port: int) -> bool:
     with socket.socket() as s:
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def ours(port: int) -> bool:
+    """Whether what listens there is this app (another program may have the port)."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)          # never through a proxy
+    try:
+        conn.request("GET", "/api/login-page")
+        answer = conn.getresponse()
+        found = json.loads(answer.read(65536)) if answer.status == 200 else None
+        return isinstance(found, dict) and {"sso", "reset"} <= found.keys()
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
 
 
 def open_when_up(url: str, port: int) -> None:
@@ -163,6 +179,10 @@ def main(argv: list[str] | None = None) -> int:
     if windowless:                                   # what would have been in the window: crashes, above all
         sys.stdout = sys.stderr = open(logs / "console.log", "w", encoding="utf-8", buffering=1)
     if listening(port):                              # started a second time: show the one that runs
+        if not ours(port):
+            tell(f"Port {port} is used by another program, so the app cannot start. End that program, "
+                 f"or set another port in {config_path}.")
+            return 1
         if not args.no_browser:
             webbrowser.open(url)
         return 0

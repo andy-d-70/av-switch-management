@@ -6,6 +6,7 @@ let vlanFilter = "";
 let mapFrom = null;                  // { text, hash }: the list page that opened the map; the map offers a way back
 let mapVlan = null;                   // VLAN to highlight when the map opens next
 let resetColors = new Set();         // VLANs at the default colour whose imported colour can come back
+let commonColors = {};               // the colours for all sites: only these can be set back to the default
 let mapMark = null;                   // { name, switches: Set, ports: Set("switch:port") }: devices of a maker, highlighted on the map
 
 const vlanSwatch = (vid) => { const b = el("span", { class: "box" }); b.style.background = color(vid); return b; };
@@ -25,7 +26,7 @@ function colorPicker(vid) {
   const toggle = resetColors.has(vid)
     ? el("button", { type: "button", class: "color-back", title: "Back to the imported colour", "aria-label": `Imported colour for VLAN ${vid}`,
       onclick: () => send(`/api/vlan-colors/restore?vlan=${vid}`, { method: "POST" }) }, "⟲")
-    : colors[vid] ? el("button", { type: "button", class: "color-back", title: "Back to the default colour", "aria-label": `Default colour for VLAN ${vid}`,
+    : commonColors[vid] ? el("button", { type: "button", class: "color-back", title: "Back to the default colour", "aria-label": `Default colour for VLAN ${vid}`,
       onclick: () => send(`/api/vlan-colors?vlan=${vid}`, { method: "DELETE" }) }, "↺") : null;
   const box = el("span", { class: "color-pick" }, input, toggle);
   box.addEventListener("click", (ev) => ev.stopPropagation());       // the row opens the VLAN
@@ -63,7 +64,9 @@ function renderVlans(data) {
   data.sites = withSwitches(data.sites);
   colors = data.vlan_colors || {};
   resetColors = new Set(data.vlan_reset || []);
-  const types = data.vlan_types || {}, notes = data.notes || {};
+  commonColors = data.vlan_common || {};
+  const notes = data.notes || {};
+  let types = data.vlan_types || {};
   const body = el("div");
   const cell = (c) => {
     if (!c) return el("td", { class: "faint" }, "–");
@@ -72,6 +75,9 @@ function renderVlans(data) {
   };
   const draw = () => {
     const sites = chosenSites(data.sites), q = vlanFilter.trim().toLowerCase();
+    const own = sites.length === 1 ? data.site_looks?.[sites[0].id] : null;      // one site: its own colours and types
+    colors = own?.colors || data.vlan_colors || {};
+    types = own?.types || data.vlan_types || {};
     const rows = data.vlans.filter((v) => sites.some((s) => v.sites[s.id])
       && (!q || (/^\d+$/.test(q) ? String(v.id).startsWith(q) : [v.name, types[v.id] || "", notes[v.id] || ""].join(" ").toLowerCase().includes(q))));
     const open = (v) => { location.hash = `#/vlans/${v.id}`; };

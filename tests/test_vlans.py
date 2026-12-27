@@ -1,7 +1,11 @@
 """VLAN list and tracer (no network)."""
+import tempfile
 import unittest
+from pathlib import Path
 
-from switch_overview import config, vlans
+from fastapi.testclient import TestClient
+
+from switch_overview import auth, config, store, vlans, web
 
 CFG = config.parse({"sites": [
     {"name": "A", "switches": [{"name": "one", "host": "192.0.2.1"}, {"name": "two", "host": "192.0.2.2"}]},
@@ -58,6 +62,41 @@ class VlanTest(unittest.TestCase):
         from switch_overview import clients
         items = [{"switch": "one", "port": 1, "uplink": False}, {"switch": "one", "port": 48, "uplink": True}]
         self.assertEqual(list(clients.by_port(items)), [("one", 1)])
+
+
+class SiteColourTest(unittest.TestCase):
+    def test_views_across_sites_show_what_single_sites_have(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ht = Path(tmp.name) / "htpasswd"
+        auth.set_htpasswd_user(ht, "boss", "correct-horse-battery", rounds=4)
+        cfg = config.parse({
+            "web": {"allowed_clients": ["192.0.2.0/24"], "secure_cookies": False},
+            "database": str(Path(tmp.name) / "o.db"), "auth": {"htpasswd": str(ht), "otp": "off"}, "admins": ["boss"],
+            "sites": [{"name": "A", "switches": [{"name": "one", "host": "192.0.2.11"}]},
+                      {"name": "B", "switches": [{"name": "two", "host": "192.0.2.12"}]}],
+        })
+
+        async def poll(sw):
+            return {"sys": {}, "ports": []}
+
+        with TestClient(web.create_app(cfg, poll_fn=poll), headers={"origin": "http://testserver"},
+                        client=("192.0.2.50", 1)) as client:
+            client.post("/api/login", json={"username": "boss", "password": "correct-horse-battery"})
+            db = store.Store(cfg.database)
+            self.addCleanup(db.close)
+            db.colors_set({5: "#111111", 6: "#111111", 9: "#999999"}, {}, "")
+            db.colors_set({5: "#aa0000", 6: "#aa0000", 7: "#aa0000", 8: "#aa0000"}, {5: "Audio", 7: "Video"}, "a")
+            db.colors_set({7: "#00bb00"}, {}, "b")
+            db.colors_set({6: "#222222"}, {}, "", manual=True)
+            got = client.get("/api/vlans").json()
+        self.assertEqual(got["vlan_colors"], {"5": "#aa0000",     # one site has its own
+                                              "6": "#222222",     # chosen by hand
+                                              "8": "#aa0000",     # nothing for all sites
+                                              "9": "#999999"})    # 7: the sites differ
+        self.assertEqual(got["vlan_types"], {"5": "Audio", "7": "Video"})
+        self.assertEqual(sorted(got["vlan_common"]), ["5", "6", "9"])
+        self.assertEqual(got["site_looks"]["b"]["colors"]["7"], "#00bb00")
 
 
 if __name__ == "__main__":

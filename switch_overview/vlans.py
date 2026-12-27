@@ -190,11 +190,26 @@ def trace(cfg: AppCfg, rows: dict[str, dict[str, Any]], vid: int,
 
 
 def register(app: FastAPI, state: dict[str, Any], cfg: AppCfg, require_user, vlan_colors, vlan_types) -> None:
+    async def looks(sites: list[str], user: dict[str, Any]) -> tuple[dict, dict, dict]:
+        """Colours and types for views across sites: what is for all sites, plus what was imported or read for single
+        sites where those agree; a colour chosen by hand stays. Also each site's own, for a view of one site."""
+        colors, types = await vlan_colors("", user), await vlan_types("", user)
+        by_site = {s: {"colors": await vlan_colors(s, user), "types": await vlan_types(s, user)} for s in sites}
+        by_hand = {str(v) for v in await asyncio.to_thread(state["store"].colors_by_hand)}
+        for merged, kind, skip in ((colors, "colors", by_hand), (types, "types", set())):
+            for vid in {v for own in by_site.values() for v in own[kind]} - skip:
+                # a site that only has what is for all sites says nothing of its own
+                found = {own[kind][vid] for own in by_site.values() if vid in own[kind]} - {merged.get(vid)}
+                if len(found) == 1:
+                    merged[vid] = found.pop()
+        return colors, types, by_site
+
     async def answer(user: dict[str, Any], build, *args) -> dict[str, Any]:
         seen = access.view(cfg, user)
         rows = access.rows_for(cfg, seen, await asyncio.to_thread(state["store"].snapshots_all))
         data = build(seen, rows, *args)
-        data["vlan_colors"], data["vlan_types"] = await vlan_colors("", user), await vlan_types("", user)
+        data["vlan_colors"], data["vlan_types"], data["site_looks"] = await looks([s.id for s in seen.sites], user)
+        data["vlan_common"] = await vlan_colors("", user)          # for all sites: these can be set back to the default
         reset = await asyncio.to_thread(state["store"].colors_reset)          # "back to the imported colour" for these
         data["vlan_reset"] = [v for v in reset if access.vlan_ok(seen, v)]
         notes = await asyncio.to_thread(state["store"].vlan_notes_all)
@@ -249,4 +264,4 @@ def register(app: FastAPI, state: dict[str, Any], cfg: AppCfg, require_user, vla
                 "vendors": summed(items, "vendor"), "neighbours": summed(items, "lldp"),
                 "hidden": {k: hidden.get(k, []) for k in ("vendor", "neighbour")},
                 "items": [{k: i[k] for k in keep if k in i} for i in found], "more": more,
-                "vlan_colors": await vlan_colors("", user), "vlan_types": await vlan_types("", user)}
+                **dict(zip(("vlan_colors", "vlan_types"), await looks([s.id for s in seen.sites], user)))}

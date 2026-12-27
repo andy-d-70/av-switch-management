@@ -5,6 +5,10 @@ Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 ## Unreleased
 
 + Guide for the read-only API user, from enabling SSH on the switch (docs/API-USER.md)
+- A backup imported into the Windows app kept the permissions to write to switches
+- Windows app: a port used by another program was taken for the running app
+~ VLAN list, VLAN trace and vendor page also show colours and types read or imported for single sites, where they agree
+~ The API user card says that the Refresh button of a switch page reads the colours
 
 ## 0.3.0-beta (2026-12-26)
 

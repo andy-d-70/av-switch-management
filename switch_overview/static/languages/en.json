@@ -1400,7 +1400,7 @@
  "Open this switch": "Open this switch",
  "Open this switch →": "Open this switch →",
  "openid profile": "openid profile",
- "Optional. An account of the lowest level (read only) on the switches. Used only when an administrator presses Refresh.": "Optional. An account of the lowest level (read only) on the switches. Used only when an administrator presses Refresh.",
+ "Optional. An account of the lowest level (read only) on the switches. Used only when an administrator presses Refresh on the page of a switch.": "Optional. An account of the lowest level (read only) on the switches. Used only when an administrator presses Refresh on the page of a switch.",
  "Or type this key:": "Or type this key:",
  "Or: direct bind as": "Or: direct bind as",
  "Other": "Other",

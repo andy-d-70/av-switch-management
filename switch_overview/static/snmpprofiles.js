@@ -92,7 +92,7 @@ function snmpProfileCard(lists, profile, done) {
   return card;
 }
 
-// The optional account for the switches' web API: VLAN types and colours, read when an administrator presses Refresh
+// The optional account for the switches' web API: VLAN types and colours, read when an administrator presses Refresh on a switch
 function apiUserCard() {
   const user = el("input", { type: "text", maxlength: 64, autocomplete: "off" });
   const password = el("input", { type: "password", maxlength: 128, autocomplete: "new-password" });
@@ -133,7 +133,7 @@ function apiUserCard() {
   };
   return el("div", { class: "card" },
     el("div", { class: "card-head" }, el("h2", {}, "API user (VLAN types and colours)")),
-    el("p", { class: "muted pad" }, "Optional. An account of the lowest level (read only) on the switches. Used only when an administrator presses Refresh."),
+    el("p", { class: "muted pad" }, "Optional. An account of the lowest level (read only) on the switches. Used only when an administrator presses Refresh on the page of a switch."),
     el("div", { class: "card-row" }, el("span", { class: "muted" }, "User"), user),
     el("div", { class: "card-row" }, el("span", { class: "muted" }, "Password"), password),
     el("div", { class: "card-row" },

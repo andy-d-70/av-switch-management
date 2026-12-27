@@ -250,7 +250,7 @@ class ApiTest(unittest.TestCase):
                          ({"10": "#111111"}, {"10": "Video"}, True))
         self.assertEqual(client.get("/api/switches/sw-1").json()["vlan_colors"]["10"], "#111111")
         self.assertNotIn("10", client.get("/api/sites").json()["vlan_colors"])      # not for all sites
-        self.assertNotIn("10", client.get("/api/vlans").json()["vlan_colors"])
+        self.assertEqual(client.get("/api/vlans").json()["vlan_colors"]["10"], "#111111")   # no other site differs
         self.assertEqual(client.delete("/api/vlan-colors?site=site-a").status_code, 200)
         self.assertNotIn("vlan_colors", client.get("/api/sites").json()["sites"][0])
 
