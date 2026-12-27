@@ -2,6 +2,10 @@
 
 Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 
+## Unreleased
+
++ Guide for the read-only API user, from enabling SSH on the switch (docs/API-USER.md)
+
 ## 0.3.0-beta (2026-12-26)
 
 **New: AV Switch Management System for Windows (beta).** Take the app with you: unzip, start `AVSwitch.exe`, and a

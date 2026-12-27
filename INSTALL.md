@@ -528,12 +528,8 @@ are sent to the server. The types are shown in the VLAN list of the port details
 
 ### Or read them over the switch's web interface (optional)
 
-1. On the switch, create a user of the lowest level (read only).
-2. In the app: *Admin > Baseline > SNMP > API user*: enter it, choose a switch, *Test*, then *Save*.
-3. Colours and types are then read when an administrator presses *Refresh*; colours picked by hand stay.
-
-The password is stored encrypted and sent only to the switches. Each switch's certificate is
-remembered at the first use; after it changes, press *Forget certificates*.
+A read-only user on the switches, entered under *Admin > Baseline > SNMP > API user*. Colours and types are read with
+**↻ Refresh** on the page of a switch. Step by step, from enabling SSH on the switch: [docs/API-USER.md](docs/API-USER.md).
 
 ## VLAN colours and neighbour discovery (optional)
 
