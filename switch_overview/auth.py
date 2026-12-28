@@ -1,5 +1,5 @@
 """Authentication: htpasswd users (bcrypt), users created in the web UI (bcrypt, in the
-database), optional LDAP / Active Directory and single sign-on (sso.py). A user is
+database) and optional single sign-on (sso.py). A user is
 administrator or viewer; roles.py gives viewers more rights on chosen sites.
 
 Sessions are server-side: the browser gets a random token, the database stores
@@ -165,142 +165,6 @@ def set_htpasswd_user(path: str, username: str, password: str | None,
     return True
 
 
-# --- LDAP / Active Directory ---------------------------------------------------
-@dataclass
-class LdapCfg:
-    url: str                                   # ldaps://dc1.example.org or ldap://... + start_tls
-    start_tls: bool = False
-    ca_file: str | None = None                 # CA bundle for the LDAP server certificate
-    timeout: float = 5.0
-    # Mode A (search + bind): service account finds the user's DN
-    bind_dn: str | None = None
-    bind_password: str | None = field(default=None, repr=False)
-    user_base: str | None = None
-    user_filter: str = "(&(objectClass=user)(sAMAccountName={username}))"
-    # Mode B (direct bind): e.g. "{username}@example.org" (AD UPN) or
-    # "uid={username},ou=people,dc=example,dc=org"
-    user_template: str | None = None
-    # Optional: user must be a member of this group (DN). AD nested groups supported.
-    required_group: str | None = None
-
-
-def parse_ldap(raw: dict[str, Any] | None) -> LdapCfg | None:
-    if not raw or not raw.get("enabled", True):
-        return None
-    raw = {k: v for k, v in raw.items() if k != "enabled"}
-    unknown = set(raw) - set(LdapCfg.__dataclass_fields__)
-    if unknown:
-        raise ConfigError(f"unknown auth.ldap option(s): {', '.join(sorted(unknown))}")
-    try:
-        cfg = LdapCfg(**raw)
-    except TypeError as exc:
-        raise ConfigError(f"auth.ldap: {exc}") from None
-    if cfg.url.startswith("ldap://") and not cfg.start_tls:
-        raise ConfigError("auth.ldap: plain ldap:// needs start_tls: true (passwords!)")
-    if not cfg.url.startswith(("ldap://", "ldaps://")):
-        raise ConfigError("auth.ldap.url must start with ldaps:// or ldap://")
-    if not cfg.user_template and not (cfg.bind_dn and cfg.user_base):
-        raise ConfigError("auth.ldap: set user_template, or bind_dn + bind_password + user_base")
-    if cfg.required_group and not cfg.user_base:
-        raise ConfigError("auth.ldap.required_group needs user_base (to look up the user)")
-    return cfg
-
-
-class LdapAuth:
-    def __init__(self, cfg: LdapCfg, server_factory=None, connection_factory=None):
-        import ldap3  # imported lazily: only needed when LDAP is configured
-        self.cfg = cfg
-        self._ldap3 = ldap3
-        self._server_factory = server_factory
-        self._conn = connection_factory or ldap3.Connection
-
-    def _server(self):
-        if self._server_factory:
-            return self._server_factory()
-        ldap3 = self._ldap3
-        tls = ldap3.Tls(validate=ssl.CERT_REQUIRED, ca_certs_file=self.cfg.ca_file,
-                        version=ssl.PROTOCOL_TLS_CLIENT)
-        return ldap3.Server(self.cfg.url, use_ssl=self.cfg.url.startswith("ldaps://"),
-                            tls=tls, connect_timeout=self.cfg.timeout, get_info=ldap3.NONE)
-
-    def _connect(self, user: str | None, password: str | None):
-        conn = self._conn(self._server(), user=user, password=password,
-                          receive_timeout=self.cfg.timeout, raise_exceptions=False,
-                          auto_referrals=False)
-        if self.cfg.start_tls:
-            conn.open()
-            conn.start_tls()
-        return conn
-
-    def verify(self, username: str, password: str, groups: list[str] | None = None) -> bool:
-        """Blocking; call in a worker thread. Fills 'groups' with the DNs of the user's
-        direct groups (needs user_base; for role assignments). Never accepts empty passwords
-        (an empty password would be an 'unauthenticated bind' that succeeds)."""
-        if not password:
-            return False
-        from ldap3.utils.conv import escape_filter_chars
-        from ldap3.utils.dn import escape_rdn
-        c = self.cfg
-        try:
-            user_dn = None
-            if c.bind_dn:
-                svc = self._connect(c.bind_dn, c.bind_password)
-                if not svc.bind():
-                    log.error("LDAP service bind failed: %s", svc.result.get("description"))
-                    return False
-                flt = c.user_filter.replace("{username}", escape_filter_chars(username))
-                svc.search(c.user_base, flt, attributes=["distinguishedName"], size_limit=2)
-                if len(svc.entries) == 1 and groups is not None:
-                    groups.extend(self._groups(svc, svc.entries[0].entry_dn))
-                if len(svc.entries) != 1:
-                    svc.unbind()
-                    return False
-                user_dn = svc.entries[0].entry_dn
-                if c.required_group and not self._in_group(svc, user_dn):
-                    svc.unbind()
-                    log.info("LDAP user %s not in required group", username)
-                    return False
-                svc.unbind()
-            # DN template -> escape for DN; UPN template ("{username}@domain") -> as is
-            # (username is already limited to USERNAME_RE characters)
-            bind_as = user_dn or c.user_template.replace(
-                "{username}", escape_rdn(username) if "=" in c.user_template else username)
-            conn = self._connect(bind_as, password)
-            ok = bool(conn.bind())
-            if ok and c.required_group and not c.bind_dn:
-                # direct bind mode: check group with the user's own connection
-                flt = c.user_filter.replace("{username}", escape_filter_chars(username))
-                conn.search(c.user_base, flt, attributes=["distinguishedName"], size_limit=2)
-                ok = len(conn.entries) == 1 and self._in_group(conn, conn.entries[0].entry_dn)
-            if ok and groups is not None and not c.bind_dn and c.user_base:
-                flt = c.user_filter.replace("{username}", escape_filter_chars(username))
-                conn.search(c.user_base, flt, attributes=["distinguishedName"], size_limit=2)
-                if len(conn.entries) == 1:
-                    groups.extend(self._groups(conn, conn.entries[0].entry_dn))
-            conn.unbind()
-            return ok
-        except Exception as exc:  # network, TLS, server errors -> deny
-            log.error("LDAP error: %s", exc.__class__.__name__)
-            return False
-
-    def _groups(self, conn, user_dn: str) -> list[str]:
-        try:
-            conn.search(user_dn, "(objectClass=*)", search_scope=self._ldap3.BASE, attributes=["memberOf"])
-            values = conn.entries[0].entry_attributes_as_dict.get("memberOf") or []
-            return [str(v).casefold() for v in values][:500]
-        except Exception as exc:        # no groups is no reason to refuse the login
-            log.warning("LDAP: could not read the groups: %s", exc.__class__.__name__)
-            return []
-
-    def _in_group(self, conn, user_dn: str) -> bool:
-        from ldap3.utils.conv import escape_filter_chars
-        # 1.2.840.113556.1.4.1941 = AD LDAP_MATCHING_RULE_IN_CHAIN (nested groups)
-        flt = (f"(|(memberOf:1.2.840.113556.1.4.1941:={escape_filter_chars(self.cfg.required_group)})"
-               f"(memberOf={escape_filter_chars(self.cfg.required_group)}))")
-        conn.search(user_dn, flt, search_scope=self._ldap3.BASE, attributes=["cn"])
-        return len(conn.entries) == 1
-
-
 # --- rate limiting -------------------------------------------------------------
 class RateLimiter:
     """Failed logins per key (client IP, username). In memory, small and bounded."""
@@ -357,7 +221,6 @@ LOCK_KINDS = {"ip": "address", "user": "user name", "otp": "one-time password of
 @dataclass
 class AuthCfg:
     htpasswd: str | None
-    ldap: LdapCfg | None
     session_hours: float = 12.0
     idle_minutes: float = 30.0             # logout after this long without activity; 0 = never
     idle_exempt: tuple[str, ...] = ()      # users who stay logged in (e.g. a wall display)
@@ -372,7 +235,7 @@ class AuthCfg:
     password_days: int = 0                 # users created in the app change theirs after so long; 0 = never
 
 
-OTP_SOURCES = ("local", "htpasswd", "ldap")   # SSO users: the provider asks for its own second factor
+OTP_SOURCES = ("local", "htpasswd")   # SSO users: the provider asks for its own second factor
 OTP_MODES = ("required", "optional", "off")
 TICKET_S = 300                                # a login waiting for its code
 TICKET_TRIES = 5
@@ -386,7 +249,9 @@ def parse(raw: dict[str, Any]) -> AuthCfg:
                           "password_min", "password_days"}
     if unknown:
         raise ConfigError(f"unknown auth option(s): {', '.join(sorted(unknown))}")
-    cfg = AuthCfg(htpasswd=raw.get("htpasswd"), ldap=parse_ldap(raw.get("ldap")),
+    if raw.get("ldap"):          # an old configuration: said, not refused, so that an update does not stop the app
+        log.warning("auth.ldap is ignored: directory (LDAP) login was removed")
+    cfg = AuthCfg(htpasswd=raw.get("htpasswd"),
                   session_hours=float(raw.get("session_hours", 12)),
                   idle_minutes=float(raw.get("idle_minutes", 30)),
                   oidc=ssomod.parse(raw.get("oidc")))
@@ -407,8 +272,8 @@ def parse(raw: dict[str, Any]) -> AuthCfg:
     cfg.otp_issuer = issuer.strip()
     if not 0 <= cfg.idle_minutes <= 1440:
         raise ConfigError("auth.idle_minutes must be between 0 (never) and 1440")
-    if not cfg.htpasswd and not cfg.ldap and not cfg.oidc:
-        raise ConfigError("auth: configure 'htpasswd', 'ldap' and/or 'oidc' (login is always required)")
+    if not cfg.htpasswd and not cfg.oidc:
+        raise ConfigError("auth: configure 'htpasswd' and/or 'oidc' (login is always required; 'ldap' was removed)")
     if not 0.1 <= cfg.session_hours <= 168:
         raise ConfigError("auth.session_hours must be between 0.1 and 168")
     failures = raw.get("lockout_failures", 5)
@@ -449,7 +314,7 @@ def ip_rule_problem(cidrs: list[str]) -> str | None:
 
 
 class Authenticator:
-    def __init__(self, cfg: AuthCfg, store: Store, ldap: LdapAuth | None = None,
+    def __init__(self, cfg: AuthCfg, store: Store,
                  sso: ssomod.Oidc | None = None, admins: frozenset[str] = frozenset()):
         self.cfg = cfg
         _policy["min"] = cfg.password_min
@@ -459,7 +324,6 @@ class Authenticator:
         from . import netaccess as _na
         self._admin_nets = _na.parse_networks(list(cfg.admin_allowed_ips), "admin_allowed_ips") if cfg.admin_allowed_ips else []
         self.htpasswd = Htpasswd(cfg.htpasswd)
-        self.ldap = ldap or (LdapAuth(cfg.ldap) if cfg.ldap else None)
         self.sso = sso or (ssomod.Oidc(cfg.oidc) if cfg.oidc else None)
         self.limiter = RateLimiter(max_failures=cfg.lockout_failures,
                                    window_s=cfg.lockout_minutes * 60)
@@ -482,8 +346,6 @@ class Authenticator:
         old, self.cfg = self.cfg, cfg
         _policy["min"] = cfg.password_min
         self.config_lockout = (cfg.lockout_failures, cfg.lockout_minutes)
-        if cfg.ldap != old.ldap:
-            self.ldap = LdapAuth(cfg.ldap) if cfg.ldap else None
         if cfg.oidc != old.oidc:
             self.sso = ssomod.Oidc(cfg.oidc) if cfg.oidc else None
         stored = self.store.settings_get()
@@ -747,8 +609,6 @@ class Authenticator:
         source, groups = None, []
         if USERNAME_RE.match(username) and 0 < len(password) <= MAX_PASSWORD:
             source = await asyncio.to_thread(self._verify_local, username, password)
-            if not source and self.ldap and await asyncio.to_thread(self.ldap.verify, username, password, groups):
-                source = "ldap"
         if not source:
             self._attempts["failed"].append(time.time())
             self._note(username, client_ip, "wrong user name or password")
@@ -817,10 +677,7 @@ class Authenticator:
             raise PermissionError("too many wrong passwords, try again later")
         ok = False
         if 0 < len(password) <= MAX_PASSWORD:
-            if user["source"] == "ldap":
-                ok = bool(self.ldap) and await asyncio.to_thread(self.ldap.verify, user["username"], password)
-            else:
-                ok = await asyncio.to_thread(self._verify_local, user["username"], password) == user["source"]
+            ok = await asyncio.to_thread(self._verify_local, user["username"], password) == user["source"]
         if ok:
             self.limiter.reset(key)
         else:
@@ -859,6 +716,9 @@ class Authenticator:
             return None
         now = time.time()
         s = await asyncio.to_thread(self.store.session_get, _hash(token), now)
+        if s and s["source"] == "ldap":          # signed in before directory login was removed
+            await asyncio.to_thread(self.store.session_delete, _hash(token))
+            return None
         if s:
             limit = self.idle_limit(s)
             if limit and now - s["last_seen"] > limit:

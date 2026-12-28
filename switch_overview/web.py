@@ -329,12 +329,10 @@ def listed(user: dict[str, Any], names: tuple[str, ...]) -> bool:
     that was written for a local account."""
     if user.get("source") == "oidc":
         return f"sso:{user['username']}".casefold() in {n.casefold() for n in names}
-    if user.get("source") == "ldap":
-        return user["username"].casefold() in {n.casefold() for n in names}
     return user["username"] in names
 
 
-def create_app(cfg: config.AppCfg, poll_fn=None, ldap=None, identify_fn=None, dns=None, releases_fn=None,
+def create_app(cfg: config.AppCfg, poll_fn=None, identify_fn=None, dns=None, releases_fn=None,
                sso=None, mail_fn=None, engine_fn=None, poe_fn=None,
                led_fn=None, patch_fn=None, admin_fn=None, port_ops=None, traffic_fn=None) -> FastAPI:
     web = WebCfg(**cfg.web)
@@ -406,7 +404,7 @@ def create_app(cfg: config.AppCfg, poll_fn=None, ldap=None, identify_fn=None, dn
         poller = Poller(cfg, store, worker.wrap(
             poll_fn or (demo.poll_switch if cfg.demo else snmp.poll_device)))
         state.update(store=store, poller=poller, frozen=freeze.load(store.settings_get()),
-                     auth=authmod.Authenticator(auth_cfg, store, ldap, sso,
+                     auth=authmod.Authenticator(auth_cfg, store, sso,
                                                admins=frozenset(cfg.admins)))
         snmpprofiles.load(cfg, store.snmp_profiles_all())
         inventory.apply(cfg, store.discovered_all(), store.moves_all(),     # before start(): it prunes unknown ids
@@ -669,7 +667,7 @@ def create_app(cfg: config.AppCfg, poll_fn=None, ldap=None, identify_fn=None, dn
         oidc = state["auth"].cfg.oidc
         s["admin"] = (listed(s, cfg.admins) or await state["auth"].has_admin_role(s)
                       or bool(s["source"] == "oidc" and oidc and set(s["groups"]) & set(oidc.admin_groups)))
-        if s["source"] in ("ldap", "oidc"):      # their groups are only known while signed in
+        if s["source"] == "oidc":                 # their groups are only known while signed in
             await asyncio.to_thread(note_admin, routing.key_of(s["source"], s["username"]), s["admin"])
         token = simulate.key(request.cookies.get(cookie))
         target = state["simulate"].get(token)

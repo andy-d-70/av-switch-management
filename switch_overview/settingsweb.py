@@ -37,12 +37,12 @@ class Change(BaseModel):
     model_config = {"extra": "forbid"}
     values: dict[str, Any] = Field(max_length=40)
     confirm_self: bool = False
-    own_password: str = Field("", max_length=authmod.MAX_PASSWORD)    # backup, ldap, sso: asked again
+    own_password: str = Field("", max_length=authmod.MAX_PASSWORD)    # backup, sso: asked again
     code: str = Field("", max_length=64)
 
 
 # sections that ask for the administrator's password again (and the one-time code for backup). Empty since
-# 2026-12-17: administrators know what they do. Add "backup", "ldap", "sso" here to ask again.
+# 2026-12-17: administrators know what they do. Add "backup", "sso" here to ask again.
 ASK_AGAIN: frozenset[str] = frozenset()
 
 
@@ -73,7 +73,7 @@ def _secret_places(ui: dict[str, Any]):
             if c and c.get(key):
                 yield c, key
     login = ui.get("auth") or {}
-    for section, key in (("ldap", "bind_password"), ("oidc", "client_secret")):
+    for section, key in (("oidc", "client_secret"),):
         if (login.get(section) or {}).get(key):
             yield login[section], key
 
@@ -182,10 +182,9 @@ def changed(ui: dict[str, Any], section: str, values: dict[str, Any], taken: set
         for key in LOGIN:
             login.pop(key, None)
         login.update(clean)
-    elif section in ("ldap", "sso"):
-        name, secret, address = (("ldap", "bind_password", "url") if section == "ldap"
-                                 else ("oidc", "client_secret", "issuer"))
-        fields = authmod.LdapCfg if section == "ldap" else authmod.ssomod.OidcCfg
+    elif section == "sso":
+        name, secret, address = "oidc", "client_secret", "issuer"
+        fields = authmod.ssomod.OidcCfg
         clean = _clean(values, {*fields.__dataclass_fields__, "enabled"})
         previous = (ui.get("auth") or {}).get(name) or {}
         if clean.get(secret) == KEEP and clean.get(address) != previous.get(address):
@@ -265,7 +264,7 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, sam
         if section in ASK_AGAIN:
             if section == "backup":                # it decides where copies of everything go
                 await confirm(user, body.own_password, body.code)
-            else:                                  # ldap, sso: they decide who gets in
+            else:                                  # sso: it decides who gets in
                 await confirm(user, body.own_password, None)
         async with lock:
             ui = await need()
@@ -282,8 +281,8 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, sam
                 raise HTTPException(422, str(exc) if isinstance(exc, ValueError) else "that value does not fit here") from None
             if section == "sites":
                 _still_used(ui, new, discovered)
-            if not body.confirm_self and section in ("ldap", "sso"):
-                mine = "ldap" if section == "ldap" else "oidc"
+            if not body.confirm_self and section == "sso":
+                mine = "oidc"
                 if user["source"] == mine and (ui.get("auth") or {}).get(mine) != (new.get("auth") or {}).get(mine):
                     raise HTTPException(409, "SELF: you signed in this way; a mistake here can lock you out "
                                              "(a local administrator of config.yaml still gets in)")

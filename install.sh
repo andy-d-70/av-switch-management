@@ -8,7 +8,7 @@
 #   --user NAME          run as an existing user instead of creating
 #                        the user and group "switchoverview"
 #   --non-interactive    ask nothing
-#   --setup WHAT         ask again: web, snmp, discovery, proxy (outbound), ldap, sso, logs, backup
+#   --setup WHAT         ask again: web, snmp, discovery, proxy (outbound), sso, logs, backup
 #   --version TAG        switch to this newer release, then install it
 #   --restore FILE       put an encrypted backup back (the replaced files are kept); on a new
 #                        server: install and restore
@@ -150,7 +150,7 @@ app() { (umask 077; as_user venv/bin/python -m switch_overview --config "$1" "${
 # pm2 always runs as the service user, with its own home directory
 as_pm2() { as_user env HOME="$STATE_DIR" PM2_HOME="$STATE_DIR/.pm2" pm2 "$@"; }
 
-usage="usage: sudo ./install.sh [--systemd|--pm2] [--user NAME] [--setup web|snmp|discovery|proxy|ldap|sso|logs|backup] [--version TAG] [--non-interactive] | --restore FILE | --uninstall [--purge]"
+usage="usage: sudo ./install.sh [--systemd|--pm2] [--user NAME] [--setup web|snmp|discovery|proxy|sso|logs|backup] [--version TAG] [--non-interactive] | --restore FILE | --uninstall [--purge]"
 uninstall=0
 purge=0
 mode=
@@ -167,7 +167,7 @@ while (($#)); do
         --pm2) mode=pm2 ;;
         --user) [[ -n ${2-} ]] || die "$usage"; want_user=$2; shift ;;
         --non-interactive) interactive=0 ;;
-        --setup) [[ ${2-} == @(web|snmp|discovery|proxy|ldap|sso|logs|backup) ]] || die "$usage"; setup=$2; shift ;;
+        --setup) [[ ${2-} == @(web|snmp|discovery|proxy|sso|logs|backup) ]] || die "$usage"; setup=$2; shift ;;
         --restore) [[ -n ${2-} ]] || die "$usage"
                    restore=${SO_RESTORE:-$(realpath -e -- "$2")} || die "no such file: $2"; shift ;;
         --version) [[ ${2-} =~ ^v[0-9][A-Za-z0-9._-]*$ ]] || die "$usage"; want_version=$2; shift ;;
@@ -1022,7 +1022,7 @@ elif ((interactive)); then
         || die "NOT RUNNING: no web user created"
     web_pass=
 else
-    echo "WARNING: no local web user; login only works if LDAP is configured"
+    echo "WARNING: no local web user; login only works with single sign-on"
 fi
 if [[ -e $USERS ]]; then
     chown "root:$SVC_GROUP" "$USERS"
@@ -1155,51 +1155,6 @@ setup_snmp() {
         SO_V3_PRIV_PROTO=${priv:-none} SO_V3_PRIV_KEY=$priv_key ADOPT=snmp_defaults apply_change && break
         yes_no "Enter them again?" || break
     done
-}
-
-setup_ldap() {
-    local url ca='' way bind_dn='' bind_password='' base='' template='' group=''
-    if [[ $setup != ldap ]]; then
-        if [[ -n $(helper get "$CONFIG" auth.ldap.url) ]]; then
-            remember ldap
-            return
-        fi
-        step "LDAP / Active Directory (optional)"
-        if ! no_yes "Should users also log in with their LDAP / Active Directory account?"; then
-            remember ldap
-            return
-        fi
-    else
-        step "LDAP / Active Directory"
-        echo "This replaces the auth.ldap settings."
-    fi
-    while true; do
-        ca='' bind_dn='' bind_password='' base='' template='' group=''
-        ask url "LDAP server, e.g. ldaps://dc1.example.org (ldap:// uses STARTTLS)"
-        ask_optional ca "CA certificate file, if this system does not trust the server's (empty = none)" ""
-        echo "  1) find users with a service account (usual for Active Directory)"
-        echo "  2) log in directly with a name pattern"
-        while true; do
-            ask way "Choose 1 or 2" 1
-            [[ $way == [12] ]] && break
-        done
-        if [[ $way == 1 ]]; then
-            ask bind_dn "DN of the service account"
-            ask_secret bind_password "Its password"
-            ask base "Where users are searched (DN)"
-        else
-            ask template "Name pattern, e.g. {username}@example.org"
-        fi
-        ask_optional group "Only members of this group may log in (DN, empty = every user)" ""
-        [[ -z $group || -n $base ]] || ask base "Where users are searched (DN), needed for the group"
-        if SO_LDAP_URL=$url SO_LDAP_CA=$ca SO_LDAP_BIND_DN=$bind_dn SO_LDAP_BIND_PASSWORD=$bind_password \
-            SO_LDAP_BASE=$base SO_LDAP_TEMPLATE=$template SO_LDAP_GROUP=$group ADOPT=auth.ldap apply_change; then
-            echo "Try a login in the web page; assign rights there under Users."
-            break
-        fi
-        yes_no "Enter the LDAP settings again?" || break
-    done
-    remember ldap
 }
 
 setup_sso() {
@@ -1453,7 +1408,6 @@ if ((interactive)); then
     if [[ -z $setup ]]; then
         asked web || setup_web
         asked discovery || setup_discovery
-        asked ldap || setup_ldap
         asked sso || setup_sso
         asked backup || setup_backup
     elif [[ $setup != @(logs|proxy) ]]; then     # those two are handled where they are needed

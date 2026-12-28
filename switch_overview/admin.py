@@ -2,7 +2,7 @@
 except changing the own password).
 
 Users created here are stored in the database. The htpasswd file stays read-only for
-the service: it is the way in if the database is lost. Directory (LDAP) users only get
+the service: it is the way in if the database is lost. Single sign-on users only get
 a role; their password stays in the directory.
 """
 from __future__ import annotations
@@ -35,7 +35,7 @@ class Confirm(_Body):
 
 class NewUser(Confirm):
     username: str = Field(max_length=128)
-    source: Literal["local", "ldap", "oidc"] = "local"
+    source: Literal["local", "oidc"] = "local"
     role: Role = "viewer"
     password: str = Password
     sites: list[str] = Field(default_factory=list, max_length=1000)    # what a viewer may see
@@ -149,7 +149,7 @@ def register(app: FastAPI, state: dict[str, Any], cfg, cookie: str, require_user
                         else f"{row['grace'] if row else state['auth'].cfg.otp_grace_logins} left" if state["auth"].cfg.otp == "required" else "off")
             u["otp_exempt"] = bool(row and row.get("exempt")) if applies else None
             u["sites"] = sorted(s for s in grants.get((u["source"], u["username"]), []) if cfg.site(s))
-        return {"users": found, "ldap": state["auth"].ldap is not None, "sso": state["auth"].sso is not None,
+        return {"users": found, "sso": state["auth"].sso is not None,
                 "sites": [{"id": s.id, "name": cfg.label(s)} for s in cfg.sites]}
 
     @app.post("/api/users", dependencies=[Depends(same_origin)])
@@ -161,10 +161,9 @@ def register(app: FastAPI, state: dict[str, Any], cfg, cookie: str, require_user
         if not valid:
             raise HTTPException(422, "user name: letters, digits and . _ @ - (at most 64)")
         name = authmod.name_key(body.source, body.username)
-        if body.source in ("ldap", "oidc"):
-            if not (state["auth"].ldap if body.source == "ldap" else state["auth"].sso):
-                raise HTTPException(422, "no directory is configured" if body.source == "ldap"
-                                    else "single sign-on is not configured")
+        if body.source == "oidc":
+            if not state["auth"].sso:
+                raise HTTPException(422, "single sign-on is not configured")
             if body.password:
                 raise HTTPException(422, "directory users keep their directory password")
             hashed = None

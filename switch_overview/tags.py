@@ -121,7 +121,7 @@ def register(app: FastAPI, state: dict[str, Any], cfg: AppCfg, admin, confirm, s
                 "users": [{"source": s, "username": u, "tag": t} for s, u, t in sorted(users)],
                 "groups": [{"source": s, "group": g, "tag": t} for s, g, t in sorted(groups)],
                 "makers": [{"tag": t, "pattern": p} for t, p in sorted(await asyncio.to_thread(state["store"].tag_makers_all))],
-                "group_sources": [s for s, on in (("ldap", auth.ldap), ("oidc", auth.sso)) if on],
+                "group_sources": [s for s, on in (("oidc", auth.sso),) if on],
                 "sites": [{"id": s.id, "name": cfg.label(s), "switches": [{"id": w.id, "name": w.name} for w in s.switches]}
                           for s in cfg.sites]}
 

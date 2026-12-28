@@ -3076,7 +3076,7 @@ $("#import-reset").addEventListener("click", () => {
 $("#import-cancel").addEventListener("click", () => $("#import").close());
 
 // --- users (admins) and own password ------------------------------------------------
-const SOURCE = { local: "created here", htpasswd: "server file (htpasswd)", ldap: "directory (LDAP)", oidc: "single sign-on" };
+const SOURCE = { local: "created here", htpasswd: "server file (htpasswd)", ldap: "directory (removed)", oidc: "single sign-on" };
 let userTask = null;
 
 // mode: add | edit | delete | mine
@@ -3095,8 +3095,7 @@ function openUser(mode, user = null, directories = {}, sites = []) {
     : `Edit ${user.username}`;
   const local = mode === "add" || mode === "mine" || (user && user.source === "local");
   $("#user-name-row").hidden = mode !== "add";
-  $("#user-type-row").hidden = mode !== "add" || !(directories.ldap || directories.sso);
-  $('#user-type option[value="ldap"]').hidden = !directories.ldap;
+  $("#user-type-row").hidden = mode !== "add" || !directories.sso;
   $('#user-type option[value="oidc"]').hidden = !directories.sso;
   const asks = mode === "mine" && !me.sso;          // only your own password change asks for it
   $("#user-own-row").hidden = !asks;
@@ -3355,7 +3354,7 @@ function tagsCard(users) {
       model.tags.length ? matrix("Site / switch", siteRows) : null,
       model.tags.length && userRows.length ? el("h4", {}, "Who sees what carries a tag (in addition to their sites; looking only)") : null,
       model.tags.length && userRows.length ? matrix("User", userRows, true) : null,
-      model.tags.length && groupForm ? el("h4", {}, "Members of a directory group (LDAP or SSO) see what carries a tag, in addition to their sites") : null,
+      model.tags.length && groupForm ? el("h4", {}, "Members of a single sign-on group see what carries a tag, in addition to their sites") : null,
       model.tags.length && groupRows.length ? matrix("Group", groupRows, true) : null,
       model.tags.length ? groupForm : null].filter(Boolean));      // replaceChildren would print "null"
   };
@@ -3543,7 +3542,7 @@ function rolesCard(roles, users) {
   const suggest = () => {
     const [what, source] = kind.value.split(" ");
     names.replaceChildren(...(what === "user" ? users.users.filter((u) => u.source === source) : []).map((u) => el("option", { value: u.username })));
-    who.placeholder = what === "user" ? "user name" : source === "ldap" ? "CN=…,DC=… of the group" : "group ID or role as in the token";
+    who.placeholder = what === "user" ? "user name" : "group ID or role as in the token";
   };
   kind.addEventListener("change", suggest);
   suggest();
@@ -3642,7 +3641,7 @@ function renderUsers(data, roles, vgroups = { groups: [], vlan_names: {} }, feat
         el("p", { class: "muted" }, "Admins see and change everything; viewers can only look, at the sites selected for them. Users from the server file are added and removed on the server. Directory and SSO users can log in without an entry here; they see no site until you select some or assign them a role."),
         rolesCard(roles, data)]),
       settingsGroup("uservlans", "VLANs per user and VLAN groups", [vlanLimitsCard(data, vgroups), vlanGroupsCard(vgroups)]),
-      ...(more ? [settingsGroup("signin", "Sign-in", [...serverPart(more.server)("login", "ldap", "sso"), loginTextCard()]),
+      ...(more ? [settingsGroup("signin", "Sign-in", [...serverPart(more.server)("login", "sso"), loginTextCard()]),
         settingsGroup("userfeatures", "Features for users", [featuresCard(data.users)]),
         settingsGroup("usernets", "Login networks per user", [ipRulesCard(more.security, data.users)])] : [])));
 }

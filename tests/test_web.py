@@ -5,7 +5,6 @@ import time
 import unittest
 
 from fastapi.testclient import TestClient
-from ldap3 import MOCK_SYNC, Connection, Server
 
 from switch_overview import auth, config, demo
 from switch_overview.store import Store
@@ -180,38 +179,14 @@ class HtpasswdTest(unittest.TestCase):
             self.assertFalse(h.verify("nobody", PW))
 
 
-class LdapTest(unittest.TestCase):
-    def setUp(self):
-        self.server = Server("mock")
-        conn = Connection(self.server, client_strategy=MOCK_SYNC)
-        conn.strategy.add_entry("cn=svc,dc=example,dc=org", {"userPassword": "svcpw", "objectClass": "person"})
-        conn.strategy.add_entry("cn=carol,ou=users,dc=example,dc=org",
-                                {"userPassword": PW, "sAMAccountName": "carol", "objectClass": "user"})
-
-    def ldap(self, **cfg):
-        lc = auth.parse_ldap({"url": "ldaps://ldap.example.org", **cfg})
-        return auth.LdapAuth(lc, server_factory=lambda: self.server,
-                             connection_factory=lambda s, **kw: Connection(s, client_strategy=MOCK_SYNC, **kw))
-
-    def test_search_bind(self):
-        la = self.ldap(bind_dn="cn=svc,dc=example,dc=org", bind_password="svcpw",
-                       user_base="ou=users,dc=example,dc=org")
-        self.assertTrue(la.verify("carol", PW))
-        self.assertFalse(la.verify("carol", "wrong"))
-        self.assertFalse(la.verify("carol", ""))          # no unauthenticated bind
-        self.assertFalse(la.verify("*", PW))              # filter injection escaped
-
-    def test_direct_bind(self):
-        la = self.ldap(user_template="cn={username},ou=users,dc=example,dc=org")
-        self.assertTrue(la.verify("carol", PW))
-        self.assertFalse(la.verify("carol", "x"))
-
-    def test_config_validation(self):
-        for bad in ({"url": "ldap://x"},                       # plain ldap without start_tls
-                    {"url": "ldaps://x"},                      # no user lookup configured
-                    {"url": "ldaps://x", "user_template": "{username}@x", "foo": 1}):
-            with self.subTest(bad=bad), self.assertRaises(config.ConfigError):
-                auth.parse_ldap(bad)
+class NoLdapTest(unittest.TestCase):
+    """Directory login was removed: an old configuration must neither stop an update nor sign anybody in."""
+    def test_an_old_ldap_section_is_ignored(self):
+        old = {"url": "ldaps://ldap.example.org", "user_template": "{username}@example.org"}
+        with self.assertLogs(level="WARNING"):
+            self.assertEqual(auth.parse({"htpasswd": "x", "ldap": old}).htpasswd, "x")
+        with self.assertRaises(config.ConfigError):            # it was the only way in: say so
+            auth.parse({"ldap": old})
 
 
 if __name__ == "__main__":

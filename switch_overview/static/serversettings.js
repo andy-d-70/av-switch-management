@@ -6,7 +6,7 @@
 const csv = (list) => (list || []).join(", ");
 const uncsv = (text) => text.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
 const lines = (list) => (list || []).join("\n");
-const unlines = (text) => text.split("\n").map((s) => s.trim()).filter(Boolean);     // LDAP names contain commas
+const unlines = (text) => text.split("\n").map((s) => s.trim()).filter(Boolean);     // group names may contain commas
 
 // one input for one setting; value() gives what to send, undefined = leave it at the default
 function setField(spec, current, keep) {
@@ -211,17 +211,6 @@ function serverSettingsCards(data) {
       { key: "password_min", label: "Shortest new password (12 or more)", type: "number", placeholder: "14" },
       { key: "password_days", label: "Change passwords after (days, 0 = never)", type: "number", placeholder: "0" },
     ], login, keep),
-    plainCard("Directory (LDAP / Active Directory)", "Empty the server address to switch it off.", "ldap", [
-      { key: "url", label: "Server", placeholder: "ldaps://dc1.example.org" },
-      { key: "start_tls", label: "StartTLS (for ldap://)", type: "check" },
-      { key: "ca_file", label: "CA certificate file on the server" },
-      { key: "bind_dn", label: "Service account (DN)" },
-      { key: "bind_password", label: "Service account password", type: "secret" },
-      { key: "user_base", label: "Search users below" },
-      { key: "user_filter", label: "User filter" },
-      { key: "user_template", label: "Or: direct bind as", placeholder: "{username}@example.org" },
-      { key: "required_group", label: "Only members of this group (DN)" },
-    ], login.ldap || {}, keep, (values) => (values.url ? { ...values, enabled: login.ldap?.enabled ?? true } : {})),
     plainCard("Single sign-on (OpenID Connect)", "Empty the issuer to switch it off.", "sso", [
       { key: "issuer", label: "Issuer", placeholder: "https://login.microsoftonline.com/TENANT-ID/v2.0", tip: "The sign-in address of your identity provider. For Microsoft Entra ID: https://login.microsoftonline.com/<directory (tenant) ID>/v2.0. The ID is on the Overview page of the app registration." },
       { key: "client_id", label: "Application (client) ID", tip: "Identifies this app at the provider. In Entra ID it is the Application (client) ID on the Overview page of the app registration." },
@@ -235,8 +224,8 @@ function serverSettingsCards(data) {
       { key: "admin_groups", label: "Administrator groups (one per line)", type: "lines", tip: "Members of these groups become administrators here. One group ID per line. Keep this list short." },
     ], login.oidc || {}, keep, (values) => (values.issuer ? { ...values, enabled: login.oidc?.enabled ?? true } : {})),
   ];
-  // the portable app has no directory, single sign-on or login rules of its own
-  return me.portable ? cards.filter((c) => !["login", "ldap", "sso"].includes(c.dataset.section)) : cards;
+  // the portable app has no single sign-on or login rules of its own
+  return me.portable ? cards.filter((c) => !["login", "sso"].includes(c.dataset.section)) : cards;
 }
 
 // --- backups: when and where (the password and the keys stay on the server) ----------------

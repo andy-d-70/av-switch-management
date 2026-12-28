@@ -261,17 +261,6 @@ def change(path, out):
         old = (yaml.safe_load(text) or {}).get("snmp_defaults") or {}
         keep = {k: v for k, v in old.items() if k not in CREDENTIALS}
         changes.append((("snmp_defaults",), {**snmp_settings(), **keep}))
-    if env.get("SO_LDAP_URL"):
-        url = env["SO_LDAP_URL"].strip()
-        ldap = {"url": url}
-        if url.startswith("ldap://"):
-            ldap["start_tls"] = True
-        for name, key in (("SO_LDAP_CA", "ca_file"), ("SO_LDAP_BIND_DN", "bind_dn"),
-                          ("SO_LDAP_BIND_PASSWORD", "bind_password"), ("SO_LDAP_BASE", "user_base"),
-                          ("SO_LDAP_TEMPLATE", "user_template"), ("SO_LDAP_GROUP", "required_group")):
-            if env.get(name):
-                ldap[key] = env[name]
-        changes.append((("auth", "ldap"), ldap))
     if env.get("SO_BACKUP"):                 # the whole backup section, as JSON (backup_section below)
         changes.append((("backup",), json.loads(env["SO_BACKUP"])))
     try:

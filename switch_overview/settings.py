@@ -26,7 +26,7 @@ NAME = "config_ui"
 UI_TOP = ("title", "poll_interval_minutes", "refresh_on_view_seconds", "live_min_seconds", "max_parallel_polls",
           "client_search_days", "snmp_defaults", "vlan_colors", "color_editors", "discovery", "sites")
 UI_AUTH = ("session_hours", "idle_minutes", "idle_exempt", "otp", "otp_grace_logins", "otp_issuer",
-           "lockout_failures", "lockout_minutes", "password_min", "password_days", "ldap", "oidc")
+           "lockout_failures", "lockout_minutes", "password_min", "password_days", "ldap", "oidc")      # "ldap": removed, listed so that an old one goes
 UI_BACKUP = ("schedule", "keep", "destinations")
 
 
@@ -79,7 +79,10 @@ def unseal(database: str, text: str) -> dict[str, Any]:
     if plain is None:
         raise config.ConfigError("the settings in the database cannot be decrypted: otp.key next to the database "
                                  "does not belong to it (restore both from the same backup)")
-    return json.loads(plain)
+    found = json.loads(plain)
+    if (found.get("auth") or {}).pop("ldap", None):
+        log.warning("the stored LDAP settings are ignored: directory login was removed")
+    return found
 
 
 def stored(database: str) -> dict[str, Any] | None:

@@ -63,7 +63,7 @@ class ConfigTest(unittest.TestCase):
     def test_idle_exempt_needs_the_prefix(self):
         for names, free in ((["alex"], False), (["sso:Alex"], True)):
             cfg = auth.parse({"oidc": OIDC, "idle_exempt": names})
-            limit = auth.Authenticator(cfg, None, None, None).idle_limit({"source": "oidc", "username": "alex"})
+            limit = auth.Authenticator(cfg, None, None).idle_limit({"source": "oidc", "username": "alex"})
             self.assertEqual(limit == 0, free, names)
 
     def test_installer_adds_sso_to_a_config(self):

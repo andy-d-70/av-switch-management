@@ -1,7 +1,7 @@
 """Roles: what a user who is not an administrator may do beyond looking, per site.
 
 Everybody else is view only. A role is a named set of rights; an assignment gives a role
-to a user, or to a directory group (LDAP or SSO), for chosen sites - and with it the
+to a user, or to a single sign-on group, for chosen sites - and with it the
 right to see those sites. The config.yaml lists color_editors and discovery.users keep
 working: they give that right on all sites the user can see.
 """
@@ -95,7 +95,7 @@ def register(app: FastAPI, state: dict[str, Any], cfg: AppCfg, admin, confirm, s
         for g in grants:
             g["sites"] = [s for s in g["sites"] if cfg.site(s)]
         return {"rights": RIGHTS, "roles": await run(state["store"].roles_all), "grants": grants,
-                "group_sources": [s for s, on in (("ldap", auth.ldap), ("oidc", auth.sso)) if on],
+                "group_sources": [s for s, on in (("oidc", auth.sso),) if on],
                 "sites": [{"id": s.id, "name": cfg.label(s)} for s in cfg.sites]}
 
     @app.post("/api/roles", dependencies=[Depends(same_origin)])

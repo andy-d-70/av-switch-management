@@ -5,7 +5,7 @@
   python -m switch_overview show SWITCH_ID [--config FILE]
   python -m switch_overview serve [--config FILE]
   python -m switch_overview passwd USERNAME [--config FILE | --file HTPASSWD]
-  python -m switch_overview otp-reset USERNAME [--source local|htpasswd|ldap] [--config FILE]
+  python -m switch_overview otp-reset USERNAME [--source local|htpasswd] [--config FILE]
   python -m switch_overview settings show|import [KEY ...]|reset [--config FILE]
   python -m switch_overview backup run|verify FILE|extract FILE DIR|list|schedule|check-password
 """
@@ -59,7 +59,7 @@ def cmd_check_config(cfg: config.AppCfg, args) -> int:
           f"(tls={web.tls.mode}), secure cookies={web.secure}\n"
           f"     allowed clients: {', '.join(web.allowed_clients) or 'NOBODY (list is empty)'}; "
           f"trusted proxies: {', '.join(web.trusted_proxies) or '-'}\n     "
-          f"login: htpasswd={auth_cfg.htpasswd or '-'}, ldap={'on' if auth_cfg.ldap else 'off'}, "
+          f"login: htpasswd={auth_cfg.htpasswd or '-'}, "
           f"sso={auth_cfg.oidc.issuer if auth_cfg.oidc else 'off'}")
     bcfg = backup.parse(cfg.backup)
     print(f"     backup: {bcfg.schedule if bcfg.destinations else 'off'}"
@@ -333,7 +333,7 @@ def cmd_otp_reset(cfg: config.AppCfg, args) -> int:
     store = Store(cfg.database)
     name = auth.name_key(args.source, args.username)
     if not store.otp_get(args.source, name):
-        print(f"{args.source} user {name} has no one-time password here (sources: local, htpasswd, ldap)", file=sys.stderr)
+        print(f"{args.source} user {name} has no one-time password here (sources: local, htpasswd)", file=sys.stderr)
         return 1
     store.otp_reset(args.source, name, 0)
     store.session_delete_user(args.source, name)
@@ -452,11 +452,11 @@ def main(argv: list[str] | None = None) -> int:
     pw.add_argument("--delete", action="store_true")
     o = sub.add_parser("otp-reset", help="forget a user's one-time password (lost phone); it is set up again at the next login")
     o.add_argument("username")
-    o.add_argument("--source", default="htpasswd", choices=["local", "htpasswd", "ldap"],
+    o.add_argument("--source", default="htpasswd", choices=["local", "htpasswd"],
                    help="where the user comes from (default htpasswd; local = created in the web UI)")
     st = sub.add_parser("settings", help="settings of the web UI: show, import KEY... from config.yaml, reset to config.yaml")
     st.add_argument("action", choices=["show", "import", "reset"])
-    st.add_argument("keys", nargs="*", help="e.g. snmp_defaults discovery auth.ldap")
+    st.add_argument("keys", nargs="*", help="e.g. snmp_defaults discovery auth.oidc")
     b = sub.add_parser("backup", help="encrypted backup: run, verify FILE, extract FILE DIR, list")
     b.add_argument("action", choices=["run", "verify", "extract", "list", "schedule", "check-password"])
     b.add_argument("--if-due", action="store_true", help="run: only if the schedule says so (used by the timer)")
