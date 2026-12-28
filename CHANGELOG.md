@@ -2,7 +2,7 @@
 
 Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 
-## Unreleased
+## 0.3.1-beta (2026-12-28)
 
 + Guide for the read-only API user, from enabling SSH on the switch (docs/API-USER.md)
 + Port details: traffic in and out, measured when you click a port
@@ -19,6 +19,7 @@ Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 - Windows app: a port used by another program was taken for the running app
 ~ Disable and cable test on a link to a switch or router: allowed after a warning, when the app knows its own way to the switch
 ~ A refused port action shows as a warning box and is logged
+~ Windows app: comes with the licence notices of the third-party software in it
 ~ VLAN list, VLAN trace and vendor page also show colours and types read or imported for single sites, where they agree
 ~ The API user card says that the Refresh button of a switch page reads the colours
 ~ Fewer disk writes: the background checks of an open page are not logged when they succeed, and the Status history is written every half hour
