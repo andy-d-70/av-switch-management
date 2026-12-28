@@ -3,6 +3,8 @@
 the official embeddable Python from python.org, the Windows wheels of requirements.txt, and the program.
 
   venv/bin/python tools/build_windows.py
+
+Nothing copyleft or unclear may be shipped: tools/notices.py collects the notices and checks the finished zip.
 """
 import hashlib
 import os
@@ -17,6 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from switch_overview import __version__  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools"))
+import notices  # noqa: E402
 
 PYTHON = "3.13.17"
 PYTHON_SHA256 = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"                       # of the embeddable package; checked before it is used
@@ -42,6 +46,12 @@ Everything it keeps is in the folder data\\. To update, unzip the new version an
 is kept. To remove it, quit it and delete %LOCALAPPDATA%\\AVSwitch (with the credentials) and the start menu entry.
 The data folder holds switch credentials: BitLocker is recommended (optional).
 Vendor names need the IEEE list as data\\oui.txt.
+
+Licences: app\\LICENSE (the program), app\\THIRD-PARTY-NOTICES.txt, python\\LICENSE.txt and each package's own.
+The .exe, .dll and .pyd files contain Microsoft Distributable Code. By using this package you agree, and you require the
+same of anyone you pass it on to: not to alter any copyright, trademark or patent notice in that code; not to use
+Microsoft's trademarks in a program's name or in a way that suggests endorsement by Microsoft; not to run that code on
+platforms other than Microsoft's; and not to include it in malicious, deceptive or unlawful programs.
 """
 
 
@@ -88,7 +98,12 @@ def main() -> int:
 
     name = f"AVSwitch-{__version__}-windows-x64"
     target = OUT / f"{name}.zip"
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
+    try:                                        # before any file is written
+        third_party = notices.notices(sorted(wheels.glob("*.whl")), cache / "licences", PYTHON, "--lock" in sys.argv)
+    except notices.Unclear as exc:
+        sys.exit(f"not built, the licences are not clear:\n{exc}")
+    part = target.with_suffix(".part")          # the zip gets its name only when it is complete and has passed the check
+    with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as out:
         def put(path: str, data: bytes | str) -> None:
             out.writestr(f"AVSwitch/{path}", data)
 
@@ -108,7 +123,14 @@ def main() -> int:
             put(f"app/{f}", (ROOT / f).read_bytes())
         put("AVSwitch.exe", launcher())
         put("app/LICENSE-GO.txt", go_license())      # in app/, so that it is installed too
+        put("app/THIRD-PARTY-NOTICES.txt", third_party)
         put("README.txt", README.replace("\n", "\r\n"))
+    try:
+        notices.check(part)
+    except notices.Unclear as exc:
+        part.unlink()
+        sys.exit(f"not built, the licences are not clear:\n{exc}")
+    part.replace(target)
     sha = hashlib.sha256(target.read_bytes()).hexdigest()
     (OUT / f"{name}.zip.sha256").write_text(f"{sha}  {name}.zip\n")
     print(target, f"{target.stat().st_size / 1e6:.1f} MB", sha)
