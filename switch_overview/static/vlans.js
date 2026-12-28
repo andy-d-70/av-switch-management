@@ -268,7 +268,8 @@ function renderTrace(data) {
     el("h1", {}, vlanSwatch(data.id), `VLAN ${data.id}`),
     el("span", { class: "muted" }, [data.name, type].filter(Boolean).join(" · ")),
     el("a", { class: "nlink", href: "#/vlans" }, "← All VLANs"), el("span", { class: "spacer" }),
-    el("button", { class: "btn light", type: "button", onclick: () => showOnMap(data.id) }, "Show on map")), noteBox(data), colorNote(data.id), filters, body);
+    el("button", { class: "btn light", type: "button", onclick: () => showOnMap(data.id) }, "Show on map"),
+    me.admin && !me.simulated_by ? el("button", { class: "btn light", type: "button", onclick: () => openVlanMove(data.id) }, "Move ports …") : null), noteBox(data), colorNote(data.id), filters, body);
 }
 
 // Debug help, administrators only, off until ticked (kept in this browser): which colour is defined

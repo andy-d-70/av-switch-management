@@ -30,7 +30,7 @@ from . import __version__
 from . import auth as authmod
 from . import backup as backupmod
 from .status import OF_SWITCHES
-from . import access, admin, apivlans, assets, baseline, clients, comments, config, dbcheck, demo, devicetypes, dns as dnslib, features, find, freeze, igmp, intercom, inventory, journal, mapviews, measure, racks, siterefresh, mail, makers, neighbors, netaccess, netbox, news, otpweb, patching, portable, portadmin, portlimits, portops, preview, removal, roles, routing, scan, settingsweb, simulate, sizes, snmp, snmpown, snmpprofiles, stpadvice, stpfix, subsites, sso as ssomod, versions, status, syslogin, syslogout, tags, topology, traps, update, vlanrules, vlans, wizard, writes, winport
+from . import access, admin, apivlans, assets, baseline, clients, comments, config, dbcheck, demo, devicetypes, dns as dnslib, features, find, freeze, igmp, intercom, inventory, journal, mapviews, measure, racks, siterefresh, mail, makers, neighbors, netaccess, netbox, news, otpweb, patching, portable, portadmin, portlimits, portops, preview, removal, roles, routing, scan, settingsweb, simulate, sizes, snmp, snmpown, snmpprofiles, stpadvice, stpfix, subsites, sso as ssomod, versions, status, syslogin, syslogout, tags, topology, traps, update, vlanmove, vlanrules, vlans, wizard, writes, winport
 from .worker import Worker
 from .models import is_router, is_switch
 from .poller import Poller
@@ -1734,6 +1734,7 @@ def create_app(cfg: config.AppCfg, poll_fn=None, ldap=None, identify_fn=None, dn
     snmpown.register(app, state, cfg, administrator, same_origin, inventory_lock, reapply)
     snmpprofiles.register(app, state, cfg, administrator, same_origin)
     apivlans.register(app, state, cfg, administrator, same_origin)
+    vlanmove.register(app, state, cfg, administrator, same_origin)
     if winport.portable:
         portable.register(app, state, cfg, administrator, same_origin)
     portadmin.register(app, state, cfg, administrator, same_origin)

@@ -167,6 +167,7 @@ NETGEAR AV Line switches:
   - enable or disable ports (never a link aggregation, nor the port through which the app reaches the switch,
     where the switch tells which one that is; a link to a switch or router only after a warning, and only where the
     switch knows the server's own address, as in the same subnet; the cable test follows the same rule)
+  - move the untagged ports of a VLAN to another one, from the VLAN's page (first version, tried on one switch)
   - set a port's description, fan mode (setting the fan mode not yet verified on hardware)
   - patch an access port into another untagged VLAN and save the switch configuration (some series, beta): [docs/PATCHING.md](docs/PATCHING.md)
   - **Locate** (blink a switch's LEDs to find it in the rack) and **Dark mode** (LEDs off), on firmware with LED control

@@ -7,6 +7,7 @@ Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 + Guide for the read-only API user, from enabling SSH on the switch (docs/API-USER.md)
 + Port details: traffic in and out, measured when you click a port
 + API user card: the VLAN types a switch offers, and what each one sets
++ VLAN page: move the untagged ports of a VLAN to another VLAN (first version)
 + Refusing to touch the app's own port shows a clear warning and is written to the journal
 - Writing: a switch that only had the default SNMPv3 access ignored the write user, so Locate and others did nothing
 - The port through which the server reaches a switch is no longer switched off, patched or cable tested
