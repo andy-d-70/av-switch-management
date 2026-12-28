@@ -10,6 +10,7 @@ import asyncio
 import ipaddress
 import logging
 import re
+import socket
 import time
 from typing import Any
 
@@ -328,7 +329,9 @@ _HINTS = (("digest", "authentication failed - wrong auth_key or auth_protocol?")
           ("unknownusername", "unknown SNMPv3 user on the switch"),
           ("decrypt", "decryption failed - wrong priv_key or priv_protocol?"),
           ("unsupported security level", "security level not allowed for this user on the switch"),
-          ("no snmp response", "no answer - host down, firewall, wrong port, or wrong community/user"))
+          ("no snmp response", "no answer - host down, firewall, wrong port, or wrong community/user"),
+          ("noaccess", "this SNMP user may not do that; a switch with SNMPv3 settings of its own is written with that "
+                       "user, not with the write user"))
 
 
 def explain(exc: BaseException) -> str:
@@ -626,11 +629,13 @@ def fdb_entries(fdb: dict[str, Any], vlan_fdb: dict[str, Any], bridge_ports: dic
     return found[:MAX_MACS]
 
 
-async def _seen(s: Session, snapshot: dict[str, Any], w: dict[str, dict[str, Any]]) -> dict[str, list]:
+async def _seen(s: Session, snapshot: dict[str, Any], w: dict[str, dict[str, Any]], host: str) -> dict[str, list]:
     fdb, vlan_fdb, old, new = await asyncio.gather(*[s.walk(c) for c in (Q_FDB_PORT, Q_VLAN_FDB, ARP_OLD, ARP_NEW)],
                                                    return_exceptions=True)
     fdb, vlan_fdb, old, new = ({} if isinstance(t, BaseException) else t for t in (fdb, vlan_fdb, old, new))
-    return {"macs": fdb_entries(fdb, vlan_fdb, w[BASEPORT_IFINDEX], snapshot["ports"]), "arp": arp_pairs(old, new)}
+    pairs = arp_pairs(old, new)
+    mark_way_here(snapshot, await way_here(s, host, (pairs, fdb, w[BASEPORT_IFINDEX])))
+    return {"macs": fdb_entries(fdb, vlan_fdb, w[BASEPORT_IFINDEX], snapshot["ports"]), "arp": pairs}
 
 
 async def arp_table(sw: SwitchCfg) -> list[tuple[str, str]]:
@@ -670,6 +675,97 @@ async def led_modes(s: Session) -> list[int] | None:
     return values if all(v in (0, 1) for v in values) else None
 
 
+TRAFFIC_COLUMNS = ("1.3.6.1.2.1.31.1.1.1.6", "1.3.6.1.2.1.31.1.1.1.10")     # ifHCInOctets, ifHCOutOctets
+TRAFFIC_S, TRAFFIC_STEP_S = 7.0, 0.5
+
+
+async def traffic(sw: SwitchCfg, ifindex: int) -> dict[str, float | None]:
+    """Bit/s received and sent on one port, measured now. A switch updates its counters only every few seconds,
+    so two readings some seconds apart can be a third off: read often and time from the first change seen to
+    the last one."""
+    s = Session(sw)
+    await s.open()
+    oids = [f"{column}.{ifindex}" for column in TRAFFIC_COLUMNS]
+    clock = asyncio.get_running_loop().time
+    first: list[tuple[float, int]] = []
+    changes: list[list[tuple[float, int]]] = [[], []]
+    last: list[int] = []
+    started = clock()
+    while True:
+        found = await s.get(oids)
+        now = clock()
+        values = [found.get(oid) for oid in oids]
+        if not all(isinstance(v, int) for v in values):
+            raise ConnectionError("the switch has no traffic counters for this port")
+        if not first:
+            first = [(now, v) for v in values]
+        else:
+            for way, value in enumerate(values):
+                if value != last[way]:
+                    changes[way].append((now, value))
+        last = values
+        if now - started >= TRAFFIC_S:
+            break
+        await asyncio.sleep(TRAFFIC_STEP_S)
+    rates = [rate_of(first[way], changes[way], now) for way in (0, 1)]
+    return {"in_bps": rates[0], "out_bps": rates[1]}
+
+
+def rate_of(first: tuple[float, int], changes: list[tuple[float, int]], end: float) -> float | None:
+    """(time, octets) readings -> bit/s; None if the counter went back (cleared, switch restarted)."""
+    if not changes:
+        return 0.0
+    since, until = (changes[0], changes[-1]) if len(changes) > 1 else (first, (end, changes[0][1]))
+    octets = until[1] - since[1]
+    return octets * 8 / (until[0] - since[0]) if octets >= 0 and until[0] > since[0] else None
+
+
+DEFAULT_NEXT_HOP = "1.3.6.1.2.1.4.24.4.1.4.0.0.0.0"     # ipCidrRouteNextHop of the routes to 0.0.0.0
+THE_WAY_HERE = "the port through which this server reaches the switch"
+
+
+def own_address(host: str, port: int = 161) -> str:
+    """The IPv4 address this server talks to the switch from (no packet is sent)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect((host, port))
+        return sock.getsockname()[0]
+
+
+async def way_here(s: Any, host: str, tables: tuple | None = None) -> int | None:
+    """ifIndex of the port behind which this server sits: switching it off would cut the server off from the switch.
+    The switch knows the hardware address it sends our answers to (ours, or its gateway's) and where it learnt it.
+    tables: (ARP pairs, forwarding table, bridge port numbers) a poll has read already.
+    None: not through a port it lists (a service port, say), or the switch does not say."""
+    try:
+        mine = await asyncio.to_thread(own_address, host)
+        pairs, fdb, base = tables or (None, None, None)
+        if pairs is None:
+            pairs = arp_pairs(await s.walk(ARP_OLD), await s.walk(ARP_NEW))
+        macs = {mac for mac, ip in pairs if ip == mine}
+        if not macs:
+            hops = {str(text(v)) for v in (await s.walk(DEFAULT_NEXT_HOP)).values()}
+            macs = {mac for mac, ip in pairs if ip in hops}
+        if not macs:
+            return None
+        wanted = {".".join(str(b) for b in bytes.fromhex(mac)) for mac in macs}
+        if fdb is None:
+            fdb = await s.walk(Q_FDB_PORT)
+        learnt = [v for k, v in fdb.items() if k.split(".", 1)[-1] in wanted and isinstance(v, int)]
+        if not learnt:
+            return None
+        to_if = _num(await s.walk(BASEPORT_IFINDEX) if base is None else base)
+        return to_if.get(learnt[0], learnt[0])
+    except (ConnectionError, OSError, ValueError) as exc:
+        log.warning("%s: could not tell through which port this server is connected: %s", host, exc)
+        return None
+
+
+def mark_way_here(snapshot: dict[str, Any], here: int | None) -> None:
+    for port in snapshot["ports"]:
+        if here is not None and port.get("ifindex") == here:
+            port["to_server"] = True
+
+
 async def look(sw: SwitchCfg, ports: dict[int, int]) -> dict[int, dict[str, Any]]:
     """What can change under some ports, without reading the whole switch (see live.py). ports: {ifindex: port number}.
     {ifindex: {"admin", "oper", "speed", "neighbors", "poe..." on a PoE port, maybe "lag"}}; a port the switch says
@@ -684,12 +780,15 @@ async def look(sw: SwitchCfg, ports: dict[int, int]) -> dict[int, dict[str, Any]
     columns = (LLDP_REM_SYS_NAME, LLDP_REM_PORT_DESC, LLDP_REM_PORT_ID, LLDP_REM_PORT_ID_SUBTYPE, LLDP_REM_MAN_ADDR,
                LLDP_REM_CHASSIS_ID, LLDP_REM_CAPS)
     lldp = lldp_neighbors(dict(zip(columns, await asyncio.gather(*[s.walk(c) for c in columns]))), sw.host)
+    here = await way_here(s, sw.host)
     out: dict[int, dict[str, Any]] = {}
     for i, number in ports.items():
         admin, oper, lag = (found.get(f"{c}.{i}") for c in (IF_ADMIN, IF_OPER, LAG_ATTACHED))
         if admin not in (1, 2):
             continue
         out[i] = {"admin": "up" if admin == 1 else "down", "neighbors": lldp.get(i, [])}
+        if i == here:
+            out[i]["to_server"] = True
         if isinstance(oper, int):
             out[i].update(oper=OPER_STATES.get(oper, "unknown"), speed=found.get(f"{IF_HIGH_SPEED}.{i}") or 0)
         detect, kind, mw = (found.get(f"{c}.1.{number}") for c in (PETH_DETECT, PETH_CLASS, NETGEAR_PETH_MW))
@@ -748,10 +847,12 @@ async def _poll_switch(sw: SwitchCfg) -> dict[str, Any]:
         snapshot["leds"] = leds
     if collect_clients:
         try:             # taken out again before the snapshot is stored (poller.py)
-            snapshot["seen"] = await asyncio.wait_for(_seen(s, snapshot, w), CLIENT_TIMEOUT_S)
+            snapshot["seen"] = await asyncio.wait_for(_seen(s, snapshot, w, sw.host), CLIENT_TIMEOUT_S)
         except Exception as exc:
             log.info("%s: MAC and ARP tables not read: %s", sw.id, exc)
         snapshot["poll_ms"] = round((time.monotonic() - t0) * 1000)
+    else:
+        mark_way_here(snapshot, await way_here(s, sw.host))
     snapshot["table_ms"] = s.timings           # the poller takes it out again (poller.py)
     return snapshot
 

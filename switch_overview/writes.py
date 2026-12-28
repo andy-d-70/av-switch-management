@@ -321,6 +321,8 @@ class Cycler:
             raise Refused(409, "this port is not delivering power")
         if found.get("lag"):
             raise Refused(409, "this port is part of a link aggregation")
+        if found.get("to_server"):
+            raise Refused(409, "this server is connected through this port")
         names = neighbors.names_of(await asyncio.to_thread(store.snapshots_all))
         remembered = (await asyncio.to_thread(store.uplink_ports_all)).get(sid, {}).get(port)
         if remembered or any(neighbors.known_switch(self.cfg, sid, n, names) for n in neighbors.of(found)):
@@ -343,6 +345,7 @@ class Cycler:
             skip = ("this port has no PoE" if not found.get("poe") else
                     "the port is disabled" if found.get("admin") == "down" else
                     "part of a link aggregation" if found.get("lag") else
+                    "this server is connected through it" if found.get("to_server") else
                     "a link to another switch" if remembered.get(port) or any(
                         neighbors.known_switch(self.cfg, sid, n, names) for n in neighbors.of(found)) else
                     "PoE is switched off: it is left that way" if found.get("poe") == "disabled" else

@@ -14,6 +14,19 @@ class LoggingTest(unittest.TestCase):
         self.assertTrue(cli._NoQuery().filter(record))
         self.assertEqual(record.getMessage(), '192.0.2.5:1 - "GET /api/sso/callback HTTP/1.1" 303')
 
+    def test_background_checks_are_not_logged_when_they_succeed(self):
+        def kept(method, path, status):
+            record = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+                                       ("192.0.2.5:1", method, path, "1.1", status), None)
+            return cli._NoQuery().filter(record)
+
+        self.assertFalse(kept("GET", "/api/session", 200))
+        self.assertFalse(kept("GET", "/api/health?x=1", 200))
+        self.assertTrue(kept("GET", "/api/session", 401))
+        self.assertTrue(kept("POST", "/api/session", 200))
+        self.assertTrue(kept("GET", "/api/sites", 200))
+        self.assertTrue(kept("POST", "/api/health/ack-all", 200))
+
     def test_log_file_survives_rotation(self):
         root = logging.getLogger()
         before = list(root.handlers)

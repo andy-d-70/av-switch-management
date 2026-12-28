@@ -33,8 +33,9 @@ class ApiError(Exception):
     pass
 
 
-def read(host: str, user: str, password: str, pin: str | None, port: int = PORT) -> tuple[list[dict[str, Any]], str]:
-    """-> (the VLAN list as the switch gives it, the certificate's SHA-256). Blocking."""
+def read(host: str, user: str, password: str, pin: str | None, port: int = PORT,
+         what: tuple[str, str, str] = ("profile/list_ex", "profileList", "VLAN list")) -> tuple[list[dict[str, Any]], str]:
+    """-> (the list as the switch gives it, the certificate's SHA-256). Blocking. what: the call, its key, its name."""
     context = ssl.create_default_context()
     context.check_hostname, context.verify_mode = False, ssl.CERT_NONE          # self-signed: the pin below decides
     conn = http.client.HTTPSConnection(host, port, timeout=TIMEOUT_S, context=context)
@@ -63,14 +64,14 @@ def read(host: str, user: str, password: str, pin: str | None, port: int = PORT)
         if not isinstance(session, str) or not session:
             raise ApiError("sign-in refused")
         try:
-            rows = ask("GET", "profile/list_ex", session=session).get("profileList")
+            rows = ask("GET", what[0], session=session).get(what[1])
         finally:
             try:
                 ask("POST", "logout", session=session)
             except (ApiError, OSError, ValueError, http.client.HTTPException):
                 log.info("%s: sign-out failed", host)
         if not isinstance(rows, list):
-            raise ApiError("no VLAN list in the answer")
+            raise ApiError(f"no {what[2]} in the answer")
         return rows, seen
     except (OSError, http.client.HTTPException) as exc:
         raise ApiError(f"not reached: {exc}") from None
@@ -78,6 +79,39 @@ def read(host: str, user: str, password: str, pin: str | None, port: int = PORT)
         raise ApiError("the answer is not readable") from None
     finally:
         conn.close()
+
+
+TYPES = ("profile_ex", "profile", "list of VLAN types")
+
+
+def _switched_on(scope: Any, group: str = "") -> list[str]:
+    """What a part of a type switches on, as "group.key" in the switch's own names; "mtu 9198" for a frame size."""
+    found: list[str] = []
+    if isinstance(scope, dict):
+        for key, value in scope.items():
+            if isinstance(value, dict):
+                found += _switched_on(value, str(key))
+            elif key == "mtu" and type(value) is int:
+                found.append(f"mtu {value}")
+            elif value is True or value == "on" or (type(value) is int and value == 1):
+                found.append(f"{group}.{key}"[:40] if group else str(key)[:40])
+    return found[:30]
+
+
+def offered(rows: list[Any]) -> list[dict[str, Any]]:
+    """The VLAN types of an answer, for showing: nothing of it is trusted."""
+    out = []
+    for r in rows[:200]:
+        if not isinstance(r, dict) or not (name := snmp.text(r.get("name"))[:80]):
+            continue
+        colour = r.get("color")
+        colour = colour.get("value") if isinstance(colour, dict) else colour
+        scopes = r.get("scopes") if isinstance(r.get("scopes"), dict) else {}
+        out.append({"name": name, "description": snmp.text(r.get("description"))[:300],
+                    "color": colour.lower() if isinstance(colour, str) and _COLOUR.fullmatch(colour) else "",
+                    "custom": r.get("custom") is True, "active": r.get("activation") is not False,
+                    "switch": _switched_on(scopes.get("global")), "port": _switched_on(scopes.get("intf"))})
+    return out
 
 
 def colours(rows: list[Any]) -> tuple[dict[int, str], dict[int, str]]:
@@ -109,6 +143,11 @@ class ApiUser(BaseModel):
     user: str = Field("", max_length=64)
     password: str = Field("", max_length=128)        # empty with the same user: as it is
     forget_certificates: bool = False
+    model_config = {"extra": "forbid"}
+
+
+class Types(BaseModel):
+    switch_id: str = Field(max_length=255)
     model_config = {"extra": "forbid"}
 
 
@@ -214,6 +253,27 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, administra
             except ApiError as exc:
                 return {"ok": False, "text": str(exc), "vlans": []}
         return {"ok": True, "text": "", "vlans": listed(rows)}
+
+    @app.post("/api/api-user/types", dependencies=[Depends(same_origin)])
+    async def types(body: Types, user=Depends(administrator)):
+        """The VLAN types one switch offers, read now with the saved user. Nothing is saved: a firmware may change the list."""
+        sw = cfg.switch(body.switch_id)
+        if not sw or sw.kind == "router" or cfg.demo:
+            raise HTTPException(404, "unknown switch")
+        values = await asyncio.to_thread(state["store"].settings_get)
+        login = account(values)
+        if not login.get("user") or not login.get("password"):
+            raise HTTPException(422, "save an API user first")
+        snap = ((await asyncio.to_thread(state["store"].get, sw.id)) or {}).get("snapshot")
+        if snap and not supported(snap):
+            return {"ok": False, "text": "not a model with this interface", "types": []}
+        pin = json.loads(values.get(PINS_KEY) or "{}").get(sw.host)
+        async with lock:
+            try:
+                rows, _seen = await asyncio.to_thread(read, sw.host, login["user"], login["password"], pin, PORT, TYPES)
+            except ApiError as exc:
+                return {"ok": False, "text": str(exc), "types": []}
+        return {"ok": True, "text": "", "types": offered(rows)}
 
     @app.post("/api/vlan-read/{switch_id}", dependencies=[Depends(same_origin)])
     async def vlan_read(switch_id: str, user=Depends(administrator)):

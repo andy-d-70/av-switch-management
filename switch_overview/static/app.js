@@ -440,8 +440,11 @@ async function readColours(sw) {
   if (r?.result?.ok) render();
 }
 
+// the sockets of a router, then its radios: so that "1" on the drawing is the first network socket
+const routerPorts = (d) => [/^ether/, /^(wlan|wifi)/].flatMap((kind) => (d.interfaces || []).filter((i) => kind.test(i.type || "")));
+
 function routerPanel(d, sw, menu, tools = []) {
-  const list = (d.interfaces || []).filter((i) => /^(ether|wlan|wifi)/.test(i.type || ""));
+  const list = routerPorts(d);
   if (!list.length) return null;
   const box = el("div", {}), vlans = (d.interfaces || []).filter((i) => i.type === "vlan" && i.vlan).sort((x, y) => x.vlan - y.vlan);
   // the router's VLANs: the interface it has in each, with its address
@@ -500,7 +503,7 @@ function routerPanel(d, sw, menu, tools = []) {
 // a router in the shape of a switch's data, for the handout
 function asSwitch(d) {
   const vlans = Object.fromEntries((d.interfaces || []).filter((i) => i.type === "vlan" && i.vlan).map((i) => [i.vlan, i.comment || i.name]));
-  const ports = (d.interfaces || []).filter((i) => /^(ether|wlan|wifi)/.test(i.type || "")).map((i, n) => ({ port: n + 1, name: i.name,
+  const ports = routerPorts(d).map((i, n) => ({ port: n + 1, name: i.name,
     alias: [i.name, i.comment, ...(i.ips || [])].filter(Boolean).join(" · "), media: "copper", oper: i.oper || "down", admin: "up", speed: i.speed || 0,
     untagged: [], tagged: [], neighbors: [] }));
   return { ...d, ports, vlans, own_vlans: Object.keys(vlans).map(Number) };
@@ -2092,7 +2095,7 @@ const discoverPath = (sw, port, address) =>
 
 // --- switch view ----------------------------------------------------------------
 // what stays when the same switch is drawn again: clicked port and discovery results
-const newView = (id) => ({ id, pinned: null, found: new Map(), page: { port: null, n: 0 }, npage: { port: null, n: 0 }, bulk: null, legend: false, history: false, changed: [], arrow: null, devices: null, allDevices: false, deviceFilter: "", openPorts: new Set() });
+const newView = (id) => ({ id, pinned: null, found: new Map(), page: { port: null, n: 0 }, npage: { port: null, n: 0 }, bulk: null, legend: false, history: false, changed: [], arrow: null, devices: null, allDevices: false, deviceFilter: "", openPorts: new Set(), traffic: {} });
 let viewed = newView(null);
 let vlanPageSize = 10;                // VLAN list in the port details: 10, 25, 50 or 0 = all
 
@@ -2468,7 +2471,7 @@ function renderSwitch(sites, sw, peek = null, shown = null) {
     const p = d.ports.find((q) => q.port === n);
     if (!p || (viewed.pinned !== null && !click && !again)) return;   // hovering must not replace a clicked port
     if (click && patch?.selecting()) patch.toggle(n);
-    if (click) { viewed.pinned = n; viewed.redevices?.(); }
+    if (click) { viewed.pinned = n; viewed.redevices?.(); if (!peek && !sw.preview && !sw.disabled && p.oper === "up") measureTraffic(sw, n); }
     if (viewed.arrow !== null && viewed.arrow !== viewed.pinned) viewed.arrow = null;
     front.select(n);
     front.point(viewed.arrow);
@@ -2484,6 +2487,7 @@ function renderSwitch(sites, sw, peek = null, shown = null) {
         line("Link", `${speed(p)}${p.media === "fiber" ? " · SFP" : p.media === "combo" ? " · combo port (copper or SFP+)" : ""}`),
         line("Spanning tree", p.oper !== "up" ? "no link" : p.stp === "blocked" ? "blocked (STP)" : p.stp),
         line("Link aggregation", p.lag),
+        trafficLine(p),
         line("Errors", p.errors ? `${p.errors[0]} in · ${p.errors[1]} out` : "", "Counted by the switch since it started"),
         line("Description", p.alias),
         line("PoE", p.poe_class === undefined ? p.poe : `${p.poe} · class ${p.poe_class} (${POE_CLASS[p.poe_class]})`),
@@ -2492,6 +2496,12 @@ function renderSwitch(sites, sw, peek = null, shown = null) {
   };
 
   const line = (k, v, hover) => el("div", { class: "row", title: hover || v || "" }, el("span", {}, k), el("span", {}, v || "–"));
+  const trafficLine = (p) => {
+    const t = p.oper === "up" && !peek && !sw.preview && !sw.disabled ? viewed.traffic[p.port] || "click" : null;
+    const text = t === null ? "" : t === "click" ? "click the port" : t === "busy" ? "measuring …" : t === "failed" ? "not measured"
+      : `${bitRate(t.in_bps)} in · ${bitRate(t.out_bps)} out`;
+    return line("Traffic", text, "Measured over a few seconds when you click the port; in is what the switch receives");
+  };
   // The neighbour of the port: always the same eight lines, so that the panel does not jump from port to port.
   // An LLDP neighbour is first; else the one device the address table has seen there; what is unknown stays blank.
   viewed.shown = null;
@@ -2873,6 +2883,20 @@ function changesCard(list) {
   return el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, "Changes"),
     el("span", { class: "muted" }, "VLAN and port settings, noted at each poll")),
     el("table", { class: "ports changes" }, body), list.length > CHANGES_SHOWN ? more : null);
+}
+
+const bitRate = (bps) => bps === null || bps === undefined ? "?"
+  : bps >= 1e9 ? `${(bps / 1e9).toFixed(1)} Gbit/s` : bps >= 1e6 ? `${(bps / 1e6).toFixed(1)} Mbit/s`
+    : bps >= 1e3 ? `${Math.round(bps / 1e3)} kbit/s` : `${Math.round(bps)} bit/s`;
+
+// one port's rate, read now; kept only as long as the switch is shown
+async function measureTraffic(sw, port) {
+  const view = viewed;
+  if (view.traffic[port] === "busy") return;
+  view.traffic[port] = "busy";
+  view.redetail?.();
+  view.traffic[port] = await api(`/api/switches/${encodeURIComponent(sw.id)}/ports/${port}/traffic`).catch(() => "failed");
+  if (view === viewed) view.redetail();
 }
 
 // --- live view ------------------------------------------------------------------------

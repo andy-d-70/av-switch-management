@@ -104,6 +104,11 @@ async def arp_table(sw: SwitchCfg) -> list[tuple[str, str]]:
     return [("020000000001", "198.18.0.1")]
 
 
+async def traffic(sw: SwitchCfg, ifindex: int) -> dict[str, float | None]:
+    await asyncio.sleep(0.05)
+    return {"in_bps": 1_200_000.0 * (ifindex % 7 + 1), "out_bps": 340_000.0 * (ifindex % 5 + 1)}
+
+
 async def measure(sw: SwitchCfg) -> dict[str, Any]:
     await asyncio.sleep(0.05)
     tables = [{"table": name, "ms": ms, "rows": rows, "requests": max(1, rows // 50 + 1), "error": ""}

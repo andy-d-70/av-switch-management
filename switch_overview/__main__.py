@@ -221,15 +221,21 @@ def cmd_serve(cfg: config.AppCfg, args) -> int:
     return 0
 
 
+BACKGROUND_CHECKS = ("/api/session", "/api/health")
+
+
 class _NoQuery(logging.Filter):
     """Query strings stay out of the request log: the single sign-on answer carries a
-    one-time code in its address."""
+    one-time code in its address. The two checks an open page makes every few seconds are
+    not written when they succeed: each line would be a disk write."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple) and len(record.args) == 5:    # uvicorn's access line
             args = list(record.args)
             args[2] = str(args[2]).split("?", 1)[0]
             record.args = tuple(args)
+            if args[1] == "GET" and args[2].endswith(BACKGROUND_CHECKS) and isinstance(args[4], int) and args[4] < 400:
+                return False
         return True
 
 

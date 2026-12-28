@@ -70,6 +70,9 @@ administrator:
 
 One user and password are used for all switches, so create the same user on each of them.
 
+**VLAN types**, next to *Test*, lists what the chosen switch offers and what each type sets (IGMP, QoS, PTP, frame
+size …). It signs in with the **saved** user, reads the list then and stores nothing: another firmware may offer others.
+
 ## 4. App: read types and colours
 
 Open the page of a switch and press **↻ Refresh** in the *Front panel* card.

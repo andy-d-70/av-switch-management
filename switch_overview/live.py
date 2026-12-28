@@ -48,6 +48,7 @@ async def ports(state: dict[str, Any], sw: config.SwitchCfg, numbers: list[int])
         if not now:
             raise writes.Refused(502, f"the switch did not answer for port {number}")
         port.pop("lag", None)
+        port.pop("to_server", None)
         before = port.get("oper")
         port.update(now)
         snmp.link_changed(port, before)

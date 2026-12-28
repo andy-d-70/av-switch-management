@@ -526,12 +526,16 @@ SEALED = ("mail", "api_user")          # settings stored encrypted: they hold a 
 _SEAL = "enc:"
 
 
+SAMPLES_PER_WRITE = 6      # half an hour of the Status history per write
+
+
 class Store:
     @classmethod
     def reader(cls, path: str) -> "Store":
         """Read only: no file, table or column is created or changed."""
         store = cls.__new__(cls)
         store.path, store._keys, store._lock, store._gen = path, None, threading.Lock(), 0
+        store._samples, store._samples_from = [], 0.0
         store._db = sqlite3.connect(f"file:{os.path.abspath(path)}?mode=ro", uri=True, timeout=10,
                                     check_same_thread=False, isolation_level=None)
         return store
@@ -544,6 +548,8 @@ class Store:
             if not os.path.exists(path):  # create private (contains network layout)
                 os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
         self._keys: otp.Vault | None = None
+        self._samples: list[tuple] = []      # Status history not written yet, see sample_add
+        self._samples_from = 0.0             # older rows are over
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._lock = threading.Lock()
         self._full_reads = threading.BoundedSemaphore(2)      # a full read of all snapshots is big: at most two at once
@@ -629,6 +635,7 @@ class Store:
 
     def close(self) -> None:
         with self._lock:
+            self._write_samples()
             self._db.close()
 
     # --- sync API (used from worker threads / CLI) ---------------------------
@@ -874,14 +881,34 @@ class Store:
     # --- status history ----------------------------------------------------------
     def sample_add(self, when: float, cpu: float | None, memory: float | None, polling: float | None,
                    keep_s: float) -> None:
+        """Kept in memory and written several at a time: a crash loses the last ones, nothing else."""
         with self._lock:
-            self._db.execute("INSERT OR REPLACE INTO samples VALUES (?, ?, ?, ?)", (when, cpu, memory, polling))
-            self._db.execute("DELETE FROM samples WHERE at < ?", (when - keep_s,))
+            self._samples_from = when - keep_s
+            self._samples = [r for r in self._samples if r[0] >= self._samples_from]
+            self._samples.append((when, cpu, memory, polling))
+            if len(self._samples) >= SAMPLES_PER_WRITE:
+                self._write_samples()
+
+    def _write_samples(self) -> None:        # the caller holds the lock
+        if not self._samples:
+            return
+        self._db.execute("BEGIN")
+        try:
+            self._db.executemany("INSERT OR REPLACE INTO samples VALUES (?, ?, ?, ?)", self._samples)
+            self._db.execute("DELETE FROM samples WHERE at < ?", (self._samples_from,))
+            self._db.execute("COMMIT")
+        except BaseException:
+            self._db.execute("ROLLBACK")
+            raise
+        self._samples = []
 
     def samples(self, since: float) -> list[tuple]:
         with self._lock:
-            return self._db.execute("SELECT at, cpu, memory, polling FROM samples WHERE at >= ? ORDER BY at",
-                                    (since,)).fetchall()
+            since = max(since, self._samples_from)
+            rows = self._db.execute("SELECT at, cpu, memory, polling FROM samples WHERE at >= ?", (since,)).fetchall()
+            found = {r[0]: tuple(r) for r in rows}
+            found.update((r[0], r) for r in self._samples if r[0] >= since)
+            return [found[at] for at in sorted(found)]
 
     def session_count(self, now: float, idle_s: float) -> int:
         """Logins that are neither over nor idle too long."""

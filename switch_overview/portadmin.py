@@ -41,6 +41,8 @@ class Ports(BaseModel):
 
 def uplink_reason(cfg: config.AppCfg, sid: str, port: dict[str, Any], remembered: set[int], names: Any) -> str | None:
     """Why this port counts as an uplink, None if it does not (as far as is known)."""
+    if port.get("to_server"):
+        return snmp.THE_WAY_HERE
     if port.get("lag"):
         return f"part of the link aggregation {port['lag']}"
     if port.get("port") in remembered:

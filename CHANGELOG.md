@@ -5,10 +5,18 @@ Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 ## Unreleased
 
 + Guide for the read-only API user, from enabling SSH on the switch (docs/API-USER.md)
++ Port details: traffic in and out, measured when you click a port
++ API user card: the VLAN types a switch offers, and what each one sets
+- The port through which the server reaches a switch is no longer switched off, patched or cable tested
+- Router front panel: network sockets are numbered first, Wi-Fi after them
+- Patching: ports are no longer all refused as "not a port that can be patched" (M4250)
+- A write refused with noAccess says which SNMP user was used
+- Guided install: the configuration summary is shown once, not twice
 - A backup imported into the Windows app kept the permissions to write to switches
 - Windows app: a port used by another program was taken for the running app
 ~ VLAN list, VLAN trace and vendor page also show colours and types read or imported for single sites, where they agree
 ~ The API user card says that the Refresh button of a switch page reads the colours
+~ Fewer disk writes: the background checks of an open page are not logged when they succeed, and the Status history is written every half hour
 
 ## 0.3.0-beta (2026-12-26)
 

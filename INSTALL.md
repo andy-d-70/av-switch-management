@@ -204,9 +204,9 @@ At the first start the app copies the file's settings into its database. From th
 
 - **In `config.yaml`** (restart after a change): `web`, `database`, `admins`, `auth.htpasswd`,
   `auth.admin_allowed_ips`, `backup.password_file`.
-- **On the Settings page** (counts at once): everything else, including sites and switches, SNMP,
-  discovery, one-time passwords, password rules, LDAP, single sign-on, backup schedule and
-  destinations, who is alerted.
+- **In the web UI** (counts at once): everything else. Sites and switches, discovery, backup schedule
+  and destinations, who is alerted: *Settings*. SNMP: *Admin > Baseline > SNMP*. One-time passwords,
+  password rules, LDAP, single sign-on: *Admin > Users*, folder *Sign-in*.
 - `install.sh --setup snmp|discovery|ldap|sso|backup` writes the file and takes the answer over.
 - Locked out, or a setting broke it (`so` as in section 3): `so settings reset` goes back to the
   file, `so settings show` prints what counts (no secrets). Then restart the service.

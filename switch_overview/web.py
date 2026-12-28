@@ -336,7 +336,7 @@ def listed(user: dict[str, Any], names: tuple[str, ...]) -> bool:
 
 def create_app(cfg: config.AppCfg, poll_fn=None, ldap=None, identify_fn=None, dns=None, releases_fn=None,
                sso=None, mail_fn=None, engine_fn=None, poe_fn=None,
-               led_fn=None, patch_fn=None, admin_fn=None, port_ops=None) -> FastAPI:
+               led_fn=None, patch_fn=None, admin_fn=None, port_ops=None, traffic_fn=None) -> FastAPI:
     web = WebCfg(**cfg.web)
     auth_cfg = authmod.parse(cfg.auth)
     cookie = "__Host-session" if web.secure else "session"
@@ -401,6 +401,8 @@ def create_app(cfg: config.AppCfg, poll_fn=None, ldap=None, identify_fn=None, dn
         snmp.collect_clients = cfg.client_search_days > 0
         state["arp"] = worker.wrap(demo.arp_table if cfg.demo else snmp.arp_table)
         state["measure"] = worker.wrap(demo.measure if cfg.demo else snmp.measure)
+        state["traffic"] = worker.wrap(traffic_fn or (demo.traffic if cfg.demo else snmp.traffic))
+        state["measuring"] = {}            # switch id -> lock: one measurement per switch at a time
         poller = Poller(cfg, store, worker.wrap(
             poll_fn or (demo.poll_switch if cfg.demo else snmp.poll_device)))
         state.update(store=store, poller=poller, frozen=freeze.load(store.settings_get()),
@@ -1162,6 +1164,27 @@ def create_app(cfg: config.AppCfg, poll_fn=None, ldap=None, identify_fn=None, dn
                 "snmp_version": sw.snmp.version if user["admin"] and sw.kind == "switch" else None,
                 "changes": changes,
                 "acked": (await asyncio.to_thread(state["store"].acks_all)).get(sw.id, {})}
+
+    @app.get("/api/switches/{switch_id}/ports/{port}/traffic")
+    async def port_traffic(switch_id: str, port: int, user=Depends(require_user)):
+        """Measured when somebody clicks the port; nothing of it is stored."""
+        seen = access.view(cfg, user)
+        sw = seen.switch(switch_id)
+        if not sw:
+            raise HTTPException(404, "unknown switch")
+        if sw.id in cfg.disabled:
+            raise HTTPException(409, "this switch is disabled")
+        snapshot = ((await state["store"].aget(sw.id)) or {}).get("snapshot") or {}
+        if snapshot:
+            await decorate(sw.id, snapshot, seen)         # marks the ports this user may not look at
+        found = next((p for p in snapshot.get("ports") or [] if p.get("port") == port), None)
+        if not found or not found.get("ifindex") or found.get("access") in ("outside", "others"):
+            raise HTTPException(404, "unknown port")
+        async with state["measuring"].setdefault(sw.id, asyncio.Lock()):
+            try:
+                return await asyncio.wait_for(state["traffic"](sw, found["ifindex"]), 20)
+            except (ConnectionError, TimeoutError) as exc:
+                raise HTTPException(502, f"not measured: {exc or 'the switch does not answer'}")
 
     # --- changes (permitted users only) ----------------------------------------
     # Each of these returns the user limited to the sites where they hold the right.

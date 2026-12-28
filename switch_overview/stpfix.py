@@ -40,7 +40,7 @@ def link_ports(cfg: AppCfg, rows: dict[str, dict[str, Any]], links: list[dict[st
     sys_names = neighbors.names_of(rows)
     for port in ((rows.get(sid) or {}).get("snapshot") or {}).get("ports") or []:
         sw = cfg.switch(sid)
-        if (port.get("lag") or port.get("stp") == "blocked" or (port.get("stpx") or {}).get("root_port")
+        if (port.get("lag") or port.get("to_server") or port.get("stp") == "blocked" or (port.get("stpx") or {}).get("root_port")
                 or any(neighbors.known_switch(cfg, sw.id, n, sys_names) for n in neighbors.of(port))):
             found.add(port["port"])
     return found

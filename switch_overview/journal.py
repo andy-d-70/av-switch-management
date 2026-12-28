@@ -161,6 +161,7 @@ OWN = {
 # looking, signing in (recorded in auth.py) and view settings
 NOT_A_CHANGE = {
     ("POST", "/api/api-user/test"),                    # signs in to one switch and reads, saves nothing
+    ("POST", "/api/api-user/types"),                   # the same, with the saved user
     ("POST", "/api/vlan-read/{switch_id}"),          # journals itself, only when a colour changed
     ("POST", "/api/baseline/check"),           # reads the switches again
     ("POST", "/api/baseline/syntax"),

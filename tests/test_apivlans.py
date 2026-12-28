@@ -34,7 +34,7 @@ class FakeSwitch(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.calls.append(self.path)
-        self.answer({"profileList": ROWS})
+        self.answer({"profileList": ROWS, "profile": [{"name": "Audio"}]})
 
     def log_message(self, *args):
         pass
@@ -66,6 +66,23 @@ class ReadTest(unittest.TestCase):
         with self.assertRaises(apivlans.ApiError):
             apivlans.read("127.0.0.1", "viewer", "secret", "0" * 64, self.port)
         self.assertEqual(FakeSwitch.calls, [])                    # the password was not sent
+
+
+    def test_the_offered_types_are_read_the_same_way(self):
+        rows, _ = apivlans.read("127.0.0.1", "viewer", "secret", None, self.port, apivlans.TYPES)
+        self.assertEqual(rows, [{"name": "Audio"}])
+        self.assertEqual(FakeSwitch.calls, ["/api/v1/login", "/api/v1/profile_ex", "/api/v1/logout"])
+
+
+class TypesTest(unittest.TestCase):
+    def test_what_a_type_switches_on(self):
+        got = apivlans.offered([{"name": "A", "color": {"value": "#AABBCC"}, "activation": True, "custom": False, "description": "d",
+                                 "scopes": {"global": {"multicast": {"igmpPlus": 1, "queryInterval": 30, "querier": True}, "ptp": {"tc": False}},
+                                            "intf": {"mtu": 9198, "jumboFrames": "on", "other": "off"}}},
+                                {"color": "#000000"}, "junk", {"name": "B", "color": "red", "activation": False, "custom": True}])
+        self.assertEqual(got[0], {"name": "A", "description": "d", "color": "#aabbcc", "custom": False, "active": True,
+                                  "switch": ["multicast.igmpPlus", "multicast.querier"], "port": ["mtu 9198", "jumboFrames"]})
+        self.assertEqual([(t["name"], t["color"], t["active"], t["custom"], t["switch"]) for t in got[1:]], [("B", "", False, True, [])])
 
 
 class ListTest(unittest.TestCase):

@@ -1,6 +1,8 @@
 """Removing config.yaml sites and switches, and looking at a switch without adding it."""
 import importlib.util
 import logging
+import os
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -10,7 +12,7 @@ from unittest import mock
 import yaml
 
 from switch_overview import demo, inventory, status
-from switch_overview.store import Store
+from switch_overview.store import SAMPLES_PER_WRITE, Store
 
 from . import test_features
 
@@ -374,6 +376,25 @@ class StatusTest(Base):
             warnings = client.get("/api/health").json()["warnings"]
         self.assertEqual(warnings, ["Disk almost full: 4 % free", "Little memory left: 5 % available",
                                     "The certificate expires in 3 days"])
+
+    def test_samples_are_written_several_at_a_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "data.db")
+            def on_disk():
+                db = sqlite3.connect(path)
+                try:
+                    return db.execute("SELECT count(*) FROM samples").fetchone()[0]
+                finally:
+                    db.close()
+            store = Store(path)
+            for n in range(SAMPLES_PER_WRITE - 1):
+                store.sample_add(1000.0 + n, 1.0, 2.0, None, status.KEEP_S)
+            self.assertEqual((on_disk(), len(store.samples(0))), (0, SAMPLES_PER_WRITE - 1))
+            store.sample_add(2000.0, 1.0, 2.0, None, status.KEEP_S)
+            self.assertEqual(on_disk(), SAMPLES_PER_WRITE)
+            store.sample_add(2001.0, 1.0, 2.0, None, status.KEEP_S)
+            store.close()                                    # a normal stop keeps the rest
+            self.assertEqual(on_disk(), SAMPLES_PER_WRITE + 1)
 
     def test_a_week_of_samples(self):
         self.begin(admin=True)

@@ -104,10 +104,10 @@ Only the latest release gets fixes. Report vulnerabilities privately as describe
 - Disable a switch that is offline on purpose: not polled, shown greyed
 
 **Switch page**
-- Front panel: port colour = untagged VLAN, strip = tagged VLANs; port details with neighbour, MAC, vendor, PoE, errors, SFP values; arrows mark the uplink and links to other switches (from spanning tree), access points (LLDP) have a symbol
+- Front panel: port colour = untagged VLAN, strip = tagged VLANs; port details with neighbour, MAC, vendor, PoE, errors, SFP values, and the traffic in and out measured when you click a port; arrows mark the uplink and links to other switches (from spanning tree), access points (LLDP) have a symbol
 - Hardware health: temperature, fans, power supplies and SFP optics (not on every model)
 - Firmware, boot code, CPU and memory load; PoE watts and fault per port (not yet verified on hardware)
-- Administrators, where switch actions are enabled: enable or disable ports, restart PoE on several ports, port description, cable test, fan mode; the switch's own event log (of these only the cable test is verified on hardware)
+- Administrators, where switch actions are enabled: enable or disable ports, restart PoE on several ports, port description, cable test, fan mode; the switch's own event log (on hardware so far: enable and disable, port description, cable test)
 - Hint where a switch has older firmware or boot code than another one of its series; rediscover a switch; SNMP debug view (administrators)
 - Link aggregation, port error counters, PoE budget (per switch, per site, in total) and PoE class (0-4); history of VLAN and port changes
 - Live view (read again every 10 to 60 seconds); handout of a switch as a one-page PDF (A4/A3/Letter/Legal) or PNG
@@ -133,7 +133,7 @@ Only the latest release gets fixes. Report vulnerabilities privately as describe
 - **Switch baseline** (administrators, menu Admin > Baseline; several named ones with a default, chosen per site or switch): say how switches should be set (syslog, NTP, DNS, time zone,
   location, SSH, Telnet, management network), per site where needed. Switches are read once a day and the differences listed;
   a difference can be accepted with a comment. Where writing is switched on for a switch (SNMPv3 write user) and corrections are
-  allowed for it, ticked settings can be corrected; the management address and DNS servers are only compared. **Not yet verified on hardware**, except SSH on/off.
+  allowed for it, ticked settings can be corrected; the management address and DNS servers are only compared. **Not yet verified on hardware**, except SSH on/off, time zone and summer time.
 - IGMP snooping advice, switch warnings and polling status on the Network page (administrators)
 
 **Inventory and export**
@@ -159,13 +159,14 @@ Only the latest release gets fixes. Report vulnerabilities privately as describe
 NETGEAR AV Line switches:
 
 - **Read:** ports, VLANs, neighbours, PoE and link state by SNMP v2c; hardware health
-- **API user:** VLAN list with types and colours over the switch's web interface (not every model)
+- **API user:** VLAN list with types and colours over the switch's web interface, and the VLAN types a switch offers (not every model)
 - **Traps:** link and PoE traps of a switch arrive over SNMPv3 and show up as events
 - **Write (optional, off by default, SNMPv3 with a write user of its own, enabled per switch):**
   - restart the device on a PoE port (some series): [docs/POE.md](docs/POE.md); on several ports at once (not yet verified on hardware)
   - cable test (same result as the NETGEAR Engage controller)
-  - enable or disable ports (never an uplink)
-  - set a port's description, fan mode (not yet verified on hardware)
+  - enable or disable ports (never an uplink, nor the port through which the app reaches the switch,
+    where the switch tells which one that is)
+  - set a port's description, fan mode (setting the fan mode not yet verified on hardware)
   - patch an access port into another untagged VLAN and save the switch configuration (some series, beta): [docs/PATCHING.md](docs/PATCHING.md)
   - **Locate** (blink a switch's LEDs to find it in the rack) and **Dark mode** (LEDs off), on firmware with LED control
   - correct settings that differ from your **switch baseline** and save the configuration, allowed per switch on its own (not yet verified on hardware)

@@ -131,6 +131,29 @@ function apiUserCard() {
         : [el("p", { class: "alert" }, r.text)]));
     } catch (e) { adminError(msg, e); found.replaceChildren(); }
   };
+  // which VLAN types the chosen switch offers: read now, with the saved user
+  const SETS = { multicast: { igmpPlus: "IGMP Plus", mld: "MLD", querier: "IGMP querier" }, ptp: { tc: "PTP transparent clock" },
+    qos: { policyAv: "AV QoS" }, avb: { enable: "AVB", msrp: "MSRP", gptp: "gPTP" }, mrp: { only: "MRP only" },
+    stp: { mstp: "MSTP", disabled: "Spanning tree off" }, discovery: { lldpDisabled: "LLDP off", isdpDisabled: "ISDP off" },
+    poe: { enable: "PoE" }, "": { stormControlDisabled: "Storm control off", jumboFrames: "Jumbo frames" } };
+  const label = (code) => { const [key, group = ""] = code.split(".").reverse(); return SETS[group]?.[key]; };
+  const sets = (codes) => codes.flatMap((c, i) => [i ? ", " : "", c.startsWith("mtu ") ? el("span", { translate: "no" }, c.toUpperCase())
+    : label(c) ? el("span", {}, label(c)) : el("span", { translate: "no" }, c)]);
+  const types = async () => {
+    if (!chosen) { found.replaceChildren(el("p", { class: "alert" }, "Choose a switch first")); return; }
+    found.replaceChildren(el("p", { class: "muted pad" }, "Reading …"));
+    try {
+      const r = await api("/api/api-user/types", { method: "POST", body: JSON.stringify({ switch_id: chosen }) });
+      found.replaceChildren(...(r.ok ? [el("p", { class: "muted pad" }, `${r.types.length} VLAN types offered by this switch.`),
+        el("table", { class: "ports" }, el("thead", {}, el("tr", {}, ...["Type", "Colour", "Switch-wide", "On its ports"].map((h) => el("th", {}, h)))),
+          el("tbody", {}, ...r.types.map((t) => el("tr", {},
+            el("td", { title: t.description }, el("span", { translate: "no" }, t.name), t.custom ? el("span", { class: "muted" }, " (own)") : "",
+              t.active ? "" : el("span", { class: "muted" }, " (off)")),
+            el("td", { translate: "no" }, t.color ? swatch(t.color) : "", t.color || "–"),
+            el("td", {}, ...sets(t.switch)), el("td", {}, ...sets(t.port))))))]
+        : [el("p", { class: "alert" }, r.text)]));
+    } catch (e) { adminError(msg, e); found.replaceChildren(); }
+  };
   return el("div", { class: "card" },
     el("div", { class: "card-head" }, el("h2", {}, "API user (VLAN types and colours)")),
     el("p", { class: "muted pad" }, "Optional. An account of the lowest level (read only) on the switches. Used only when an administrator presses Refresh on the page of a switch."),
@@ -141,7 +164,8 @@ function apiUserCard() {
       el("button", { type: "button", class: "btn light", onclick: () => save({}) }, "Remove"),
       el("button", { type: "button", class: "btn light", onclick: () => save({ user: user.value, forget_certificates: true }) }, "Forget certificates")),
     msg, el("div", { class: "card-row" }, el("span", { class: "muted" }, "Test with switch"), pick,
-      el("button", { type: "button", class: "btn light", onclick: test }, "Test")), found, list);
+      el("button", { type: "button", class: "btn light", onclick: test }, "Test"),
+      el("button", { type: "button", class: "btn light", onclick: types }, "VLAN types")), found, list);
 }
 
 function renderSnmpProfiles(data) {

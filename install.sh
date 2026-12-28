@@ -986,7 +986,7 @@ else
         chgrp "$SVC_GROUP" "$tmp_config"
         chmod 640 "$tmp_config"
         first_switch
-        app "$tmp_config" check-config && break
+        app "$tmp_config" check-config && { config_shown=1; break; }
         rm -f "$tmp_config"
         yes_no "The settings are not valid (see above). Enter them again?" || die "NOT RUNNING: no valid configuration"
     done
@@ -997,7 +997,11 @@ else
     echo "written: $CONFIG"
 fi
 as_user test -r "$CONFIG" || die "user $SVC_USER cannot read $CONFIG; run: sudo chgrp $SVC_GROUP $CONFIG"
-if ! app "$CONFIG" check-config; then
+# a new configuration has just shown its summary: only say it again if something is wrong
+check_written() {
+    if [[ ${config_shown:-} ]]; then app "$CONFIG" check-config >/dev/null; else app "$CONFIG" check-config; fi
+}
+if ! check_written; then
     { repair_config && app "$CONFIG" check-config; } || config_failed
 fi
 settings=$(helper web "$CONFIG")
