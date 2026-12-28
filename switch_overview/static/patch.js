@@ -127,7 +127,8 @@ function patchUi(sw, d, changed) {
     });
     const seen = todo.filter((p) => p.neighbor);
     const others = found.unsaved.filter((e) => !todo.some((p) => p.port === e.port));
-    box.append(...[el("h2", {}, "Patch ports"),
+    const own = found.ports.filter((p) => p.own_way).map((p) => p.port);
+    box.append(...[el("h2", {}, "Patch ports"), own.length ? ownWayBox(own) : null,
       el("table", { class: "ports" },
         el("thead", {}, el("tr", {}, ...["Port", "Restart device", "Now", "After", "Description"].map((t) => el("th", {}, t)))),
         el("tbody", {}, ...found.ports.map((p) => el("tr", {},
@@ -137,7 +138,7 @@ function patchUi(sw, d, changed) {
           el("td", { class: "now", translate: "no" }, vlanText(p.now, found.names)),
           el("td", { class: "after" }, !p.ok ? el("b", {}, p.reason) : p.now === vlan ? "no change" : el("b", { translate: "no" }, vlanText(vlan, found.names))),
           el("td", { class: "what", translate: "no" }, p.alias || p.neighbor || ""))))),
-      refused.length ? el("p", { class: "error" }, "Some of the ports cannot be patched. Take them out of the selection.") : null,
+      refused.length ? warnBox("Some of the ports cannot be patched. Take them out of the selection.") : null,
       seen.length ? el("p", { class: "patch-unsaved" }, "Something that introduces itself on the network is connected here, check that it is not a switch or a router: ",
         el("span", { translate: "no" }, seen.map((p) => `${p.port}: ${p.neighbor}`).join(", "))) : null,
       found.warning ? el("p", { class: "muted" }, found.warning) : null,

@@ -100,6 +100,7 @@ STP_STATES = {1: "blocked", 2: "learning", 3: "forwarding", 4: "disabled", 5: "m
 STP_COST_SPEED = {2000000: 10, 200000: 100, 20000: 1000, 4000: 5000, 2000: 10000, 800: 25000, 500: 40000, 200: 100000}
 
 # --- for the device search -----------------------------------------------------
+Q_FDB_COUNT = "1.3.6.1.2.1.17.7.1.2.1.1.2"          # dot1qFdbDynamicCount.{fdbId}: lists the forwarding databases
 Q_FDB_PORT = "1.3.6.1.2.1.17.7.1.2.2.1.2"         # dot1qTpFdbPort.{fdbId}.{6 octets of the MAC}
 Q_VLAN_FDB = "1.3.6.1.2.1.17.7.1.4.2.1.3"         # dot1qVlanFdbId.{timeMark}.{vlan}
 ARP_OLD = "1.3.6.1.2.1.4.22.1.2"                  # ipNetToMediaPhysAddress.{ifIndex}.{IPv4}
@@ -731,36 +732,59 @@ def own_address(host: str, port: int = 161) -> str:
         return sock.getsockname()[0]
 
 
-async def way_here(s: Any, host: str, tables: tuple | None = None) -> int | None:
+async def ports_of(s: Any, wanted: list[str]) -> list[int]:
+    """The bridge ports behind which some addresses were learnt. Asks for just these in each forwarding database (the
+    whole table of a large switch has thousands of rows); walks it only if that finds nothing."""
+    try:
+        ids = sorted((await s.walk(Q_FDB_COUNT)), key=int)
+        oids = [f"{Q_FDB_PORT}.{fdb}.{mac}" for fdb in ids for mac in wanted]
+        found: list[int] = []
+        for at in range(0, len(oids), 20):             # one answer must fit into one packet
+            asked = oids[at:at + 20]
+            got = await s.get(asked)
+            values = [got.get(o) for o in asked] if isinstance(got, dict) else got      # the writer's session gives a list
+            found += [v for v in values if isinstance(v, int) and v > 0]
+        if found:
+            return found
+    except (ConnectionError, OSError, ValueError) as exc:
+        log.debug("forwarding entry not read directly: %s", exc)
+    return [v for k, v in (await s.walk(Q_FDB_PORT)).items() if k.split(".", 1)[-1] in wanted and isinstance(v, int)]
+
+
+async def way_here(s: Any, host: str, tables: tuple | None = None) -> tuple[int | None, bool]:
     """ifIndex of the port behind which this server sits: switching it off would cut the server off from the switch.
     The switch knows the hardware address it sends our answers to (ours, or its gateway's) and where it learnt it.
     tables: (ARP pairs, forwarding table, bridge port numbers) a poll has read already.
-    None: not through a port it lists (a service port, say), or the switch does not say."""
+    -> (ifIndex or None, certain). Certain: the switch knows this server's own address, so it is not a guess by way of
+    a gateway or behind address translation. None: not through a port it lists, or the switch does not say."""
     try:
         mine = await asyncio.to_thread(own_address, host)
         pairs, fdb, base = tables or (None, None, None)
         if pairs is None:
             pairs = arp_pairs(await s.walk(ARP_OLD), await s.walk(ARP_NEW))
         macs = {mac for mac, ip in pairs if ip == mine}
+        direct = bool(macs)
         if not macs:
             hops = {str(text(v)) for v in (await s.walk(DEFAULT_NEXT_HOP)).values()}
             macs = {mac for mac, ip in pairs if ip in hops}
         if not macs:
-            return None
+            return None, False
         wanted = {".".join(str(b) for b in bytes.fromhex(mac)) for mac in macs}
-        if fdb is None:
-            fdb = await s.walk(Q_FDB_PORT)
-        learnt = [v for k, v in fdb.items() if k.split(".", 1)[-1] in wanted and isinstance(v, int)]
+        if fdb is None:                                        # not from a poll: ask for these addresses only
+            learnt = await ports_of(s, sorted(wanted))
+        else:
+            learnt = [v for k, v in fdb.items() if k.split(".", 1)[-1] in wanted and isinstance(v, int)]
         if not learnt:
-            return None
+            return None, False
         to_if = _num(await s.walk(BASEPORT_IFINDEX) if base is None else base)
-        return to_if.get(learnt[0], learnt[0])
+        return to_if.get(learnt[0], learnt[0]), direct
     except (ConnectionError, OSError, ValueError) as exc:
         log.warning("%s: could not tell through which port this server is connected: %s", host, exc)
-        return None
+        return None, False
 
 
-def mark_way_here(snapshot: dict[str, Any], here: int | None) -> None:
+def mark_way_here(snapshot: dict[str, Any], way: tuple[int | None, bool]) -> None:
+    here = way[0]
     for port in snapshot["ports"]:
         if here is not None and port.get("ifindex") == here:
             port["to_server"] = True
@@ -780,7 +804,7 @@ async def look(sw: SwitchCfg, ports: dict[int, int]) -> dict[int, dict[str, Any]
     columns = (LLDP_REM_SYS_NAME, LLDP_REM_PORT_DESC, LLDP_REM_PORT_ID, LLDP_REM_PORT_ID_SUBTYPE, LLDP_REM_MAN_ADDR,
                LLDP_REM_CHASSIS_ID, LLDP_REM_CAPS)
     lldp = lldp_neighbors(dict(zip(columns, await asyncio.gather(*[s.walk(c) for c in columns]))), sw.host)
-    here = await way_here(s, sw.host)
+    here, certain = await way_here(s, sw.host)
     out: dict[int, dict[str, Any]] = {}
     for i, number in ports.items():
         admin, oper, lag = (found.get(f"{c}.{i}") for c in (IF_ADMIN, IF_OPER, LAG_ATTACHED))
@@ -789,6 +813,8 @@ async def look(sw: SwitchCfg, ports: dict[int, int]) -> dict[int, dict[str, Any]
         out[i] = {"admin": "up" if admin == 1 else "down", "neighbors": lldp.get(i, [])}
         if i == here:
             out[i]["to_server"] = True
+        if here is not None and certain:
+            out[i]["way_certain"] = True
         if isinstance(oper, int):
             out[i].update(oper=OPER_STATES.get(oper, "unknown"), speed=found.get(f"{IF_HIGH_SPEED}.{i}") or 0)
         detect, kind, mw = (found.get(f"{c}.1.{number}") for c in (PETH_DETECT, PETH_CLASS, NETGEAR_PETH_MW))

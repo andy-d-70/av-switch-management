@@ -1,6 +1,6 @@
 # Sign-in with Microsoft Entra ID
 
-OpenID Connect, authorization code flow with PKCE. Local and LDAP logins keep working: **keep
+OpenID Connect, authorization code flow with PKCE. Local logins keep working: **keep
 one local administrator** in case Microsoft cannot be reached.
 
 > Portal names checked against Microsoft Learn in December 2026. The app's side is tested

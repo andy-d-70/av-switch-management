@@ -133,10 +133,12 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, sam
     @app.post("/api/switches/{switch_id}/poe-cycle/preview", dependencies=[Depends(same_origin)])
     async def cycle_preview(switch_id: str, body: Ports, user=Depends(admin)):
         try:
-            _sw, _creds, rows = await state["poe"].plan_many(switch_id, sorted(set(body.ports)))
+            sw, _creds, rows = await state["poe"].plan_many(switch_id, sorted(set(body.ports)))
         except writes.Refused as exc:
             raise HTTPException(exc.code, exc.text)
-        return {"rows": rows}
+        if own := [r["port"] for r in rows if r["skip"] == writes.OWN_WAY]:
+            await writes.note_own_way(state["store"], user, sw.name, own, "restart PoE", preview=True)
+        return {"rows": [{**r, "own_way": r["skip"] == writes.OWN_WAY} for r in rows]}
 
     @app.post("/api/switches/{switch_id}/poe-cycle", dependencies=[Depends(same_origin)])
     async def cycle(switch_id: str, body: Ports, request: Request, user=Depends(admin)):
@@ -154,7 +156,7 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, sam
         return {"running": switch_id in state["poe"].busy, "jobs": jobs}
 
     @app.post("/api/switches/{switch_id}/ports/{port}/cable-test", dependencies=[Depends(same_origin)])
-    async def cable_test(switch_id: str, port: int, request: Request, user=Depends(admin)):
+    async def cable_test(switch_id: str, port: int, request: Request, confirmed: bool = False, user=Depends(admin)):
         sw, creds = await ready(switch_id)
         with Busy(switch_id):
             found = await port_of(sw, port)
@@ -162,9 +164,17 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, sam
                 raise HTTPException(409, "not tested: this port is disabled")
             names = neighbors.names_of(await asyncio.to_thread(state["store"].snapshots_all))
             remembered = set((await asyncio.to_thread(state["store"].uplink_ports_all)).get(switch_id, {}))
-            if reason := portadmin.uplink_reason(cfg, switch_id, found, remembered, names):
+            reason, warning = portadmin.verdict(found, portadmin.uplink_reason(cfg, switch_id, found, remembered, names))
+            if warning and not confirmed:
+                raise HTTPException(409, f"{portadmin.NEEDS_YES}port {port} is {warning}")
+            if warning:
+                log.warning("user %s confirmed the cable test on %s although port %d is %s", user["username"], sw.name, port, warning)
+            if reason:
+                if reason == snmp.THE_WAY_HERE:
+                    await writes.note_own_way(state["store"], user, sw.name, [port], "test the cable of")
+                log.warning("refused: user %s asked to test the cable of port %d of %s: the port is %s", user["username"], port, sw.name, reason)
                 raise HTTPException(409, f"not tested: the link would go down and the port is {reason}")
-            request.state.journal_detail = f"{sw.name[:60]} port {port}"
+            request.state.journal_detail = f"{sw.name[:60]} port {port}" + (f" (confirmed although it is {warning[:120]})" if warning else "")
             log.warning("user %s ran the cable test on port %d of %s", user["username"], port, sw.name)
             try:
                 await io("put")(sw, creds, [(CABLE_PORT, found["ifindex"])])

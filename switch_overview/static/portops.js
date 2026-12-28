@@ -79,7 +79,8 @@ async function openPoeCycle(sw) {
     result.replaceChildren(el("p", { class: "muted" }, "Asking the switch …"));
     try {
       const r = await api(swPath(sw, "/poe-cycle/preview"), { method: "POST", body: chosen() });
-      result.replaceChildren(...r.rows.map((x) => el("p", {}, `${x.skip ? "=" : "→"} `, el("span", { translate: "no" }, x.name),
+      const own = r.rows.filter((x) => x.own_way).map((x) => x.port);
+      result.replaceChildren(...(own.length ? [ownWayBox(own)] : []), ...r.rows.map((x) => el("p", {}, `${x.skip ? "=" : "→"} `, el("span", { translate: "no" }, x.name),
         ": ", x.skip ? `left out, ${x.skip}` : "will restart")));
       go.hidden = r.rows.every((x) => x.skip);
     } catch (e) { result.replaceChildren(); msg.textContent = e.message; }
@@ -123,9 +124,34 @@ async function openEvents(sw) {
       : el("p", { class: "muted" }, "The switch lists no events."));
 }
 
+// what the last action on a port answered: kept for a minute, as the details are drawn again (traffic, live view)
+const portSaid = new Map();
+const SAID_MS = 60000;
+
 // buttons in the details of one port, shown where switch actions are enabled
 function portButtons(sw, p) {
-  const out = el("p", { class: "muted", role: "status" });
+  const out = el("p", { class: "muted", role: "status" }), key = `${sw.id} ${p.port}`;
+  // a refusal must be seen: as a warning box, brought into view
+  const paint = () => {
+    const said = portSaid.get(key);
+    if (!said || Date.now() - said.at > SAID_MS) return;
+    if (!said.refused) { out.textContent = said.text; return; }
+    out.replaceChildren(isOwnWay(said.text) ? ownWayBox([p.port]) : warnBox(said.text));
+    if (!said.shown) requestAnimationFrame(() => out.scrollIntoView({ block: "nearest" }));      // once, not at every redraw
+    said.shown = true;
+  };
+  const say = (text, refused = false, running = false) => {
+    portSaid.set(key, { text, refused, running, at: Date.now() });
+    if (out.isConnected) paint(); else viewed.redetail?.();          // drawn again meanwhile: the new one shows it
+  };
+  // a link to a switch or router: the server says so first, and asks to be told that it was read
+  const asked = async (send) => {
+    try { return await send(false); } catch (err) {
+      if (!err.message.startsWith(NEEDS_YES)) throw err;
+      if (!window.confirm(linkWarning(err.message.slice(NEEDS_YES.length)))) return null;
+      return send(true);
+    }
+  };
   const describe = () => {
     const text = el("input", { maxlength: "64", value: p.alias || "" });
     rackDialog(`Description of port ${p.port}`, [el("label", {}, "Description", text)], "Save",
@@ -136,11 +162,12 @@ function portButtons(sw, p) {
     if (!window.confirm(`Test the cable of port ${p.port}? The link is down during the test (up to 30 seconds).`)) return;
     const button = e.target;
     button.disabled = true;
-    out.textContent = "Testing …";
+    say("Testing …", false, true);
     try {
-      const r = await api(swPath(sw, `/ports/${p.port}/cable-test`), { method: "POST" });
-      out.textContent = [`Cable: ${r.result}`, r.max_m ? `length ${r.min_m} to ${r.max_m} m` : "", r.fault_m ? `fault at ${r.fault_m} m` : ""].filter(Boolean).join(" · ");
-    } catch (err) { out.textContent = err.message; }
+      const r = await asked((confirmed) => api(swPath(sw, `/ports/${p.port}/cable-test${confirmed ? "?confirmed=true" : ""}`), { method: "POST" }));
+      if (r) say([`Cable: ${r.result}`, r.max_m ? `length ${r.min_m} to ${r.max_m} m` : "", r.fault_m ? `fault at ${r.fault_m} m` : ""].filter(Boolean).join(" · "));
+      else say("Not tested.");
+    } catch (err) { say(err.message, true); }
     button.disabled = false;
   };
   const off = p.admin === "down";
@@ -151,15 +178,20 @@ function portButtons(sw, p) {
     if (!window.confirm(question)) return;
     const button = e.target;
     button.disabled = true;
-    out.textContent = "Asking the switch …";
+    say("Asking the switch …", false, true);
     try {
-      const r = await api(swPath(sw, "/ports-admin"), { method: "POST", body: JSON.stringify({ ports: [p.port], up: off }) });
-      if (r.results.every((x) => x.ok)) { await render(); followPorts(sw, [p.port]); return; }
-      out.textContent = "The switch did not take the change.";
-    } catch (err) { out.textContent = err.message; }
+      const r = await asked((confirmed) => api(swPath(sw, "/ports-admin"), { method: "POST", body: JSON.stringify({ ports: [p.port], up: off, confirmed: confirmed ? [p.port] : [] }) }));
+      if (!r) say("Not changed.");
+      else if (r.results.every((x) => x.ok)) { portSaid.delete(key); await render(); followPorts(sw, [p.port]); return; }
+      else say("The switch did not take the change.", true);
+    } catch (err) { say(err.message, true); }
     button.disabled = false;
   };
+  paint();
+  // drawn again while a test or change runs: its buttons stay greyed out
+  const said = portSaid.get(key), running = !!said?.running && Date.now() - said.at <= SAID_MS;
+  const act = (onclick, label) => { const b = el("button", { type: "button", class: "btn light", onclick }, label); b.disabled = running; return b; };
   return el("div", { class: "mt8" }, el("div", { class: "portbtns" }, el("button", { type: "button", class: "btn light", onclick: describe }, "Description …"),
-    p.media === "fiber" || off ? "" : el("button", { type: "button", class: "btn light", onclick: cable }, "Cable test"),
-    el("button", { type: "button", class: "btn light", onclick: power }, off ? "Enable port" : "Disable port")), out);
+    p.media === "fiber" || off ? "" : act(cable, "Cable test"),
+    act(power, off ? "Enable port" : "Disable port")), out);
 }

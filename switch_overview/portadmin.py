@@ -32,11 +32,30 @@ class Request_(BaseModel):
     model_config = {"extra": "forbid"}
     ports: list[int] = Field(min_length=1, max_length=MAX_PORTS)
     up: bool
+    confirmed: list[int] = Field(default_factory=list, max_length=MAX_PORTS)   # ports whose link warning was read
 
 
 class Ports(BaseModel):
     model_config = {"extra": "forbid"}
     ports: list[int] = Field(min_length=1, max_length=MAX_PORTS)
+
+
+LINKS = ("a known uplink", "a link to another switch or router")
+NEEDS_YES = "needs confirmation: "
+
+
+def verdict(port: dict[str, Any], reason: str | None) -> tuple[str | None, str | None]:
+    """An uplink_reason -> (why it is refused, what to warn about). A link to a switch or router may be cut after a
+    warning, but only where it is certain that the server is not behind that port."""
+    if reason is None:
+        return None, None
+    if reason not in LINKS:
+        return reason, None
+    if not port.get("way_certain"):
+        return f"{reason}, and the app cannot tell through which port it is connected itself", None
+    names = [n.get("sys_name") or n.get("address") or "" for n in neighbors.of(port)]
+    name = next((n for n in names if n), "")
+    return None, f"the link to {name}" if name else reason
 
 
 def uplink_reason(cfg: config.AppCfg, sid: str, port: dict[str, Any], remembered: set[int], names: Any) -> str | None:
@@ -71,21 +90,27 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, sam
             now = port.get("admin") or "up"
             row = {"port": number, "name": port.get("name") or str(number), "now": now,
                    "to": "up" if body.up else "down", "change": now != ("up" if body.up else "down"),
-                   "ifindex": port["ifindex"], "refused": None, "unknown": not (port.get("neighbors") is not None or port.get("lag"))}
+                   "ifindex": port["ifindex"], "refused": None, "own_way": False, "warning": None, "unknown": not (port.get("neighbors") is not None or port.get("lag"))}
             if not body.up:
-                row["refused"] = uplink_reason(cfg, sid, port, remembered, names)
+                row["refused"], row["warning"] = verdict(port, uplink_reason(cfg, sid, port, remembered, names))
+                row["own_way"] = row["refused"] == snmp.THE_WAY_HERE
             rows.append(row)
         return sw, creds, rows
 
     def shown(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [{k: r[k] for k in ("port", "name", "now", "to", "change", "refused", "unknown")} for r in rows]
+        return [{k: r[k] for k in ("port", "name", "now", "to", "change", "refused", "own_way", "warning", "unknown")} for r in rows]
+
+    async def note_own(sw: config.SwitchCfg, user, rows: list[dict[str, Any]], preview: bool = False) -> None:
+        if own := [r["port"] for r in rows if r["own_way"]]:
+            await writes.note_own_way(state["store"], user, sw.name, own, "disable", preview)
 
     @app.post("/api/switches/{switch_id}/ports-admin/preview", dependencies=[Depends(same_origin)])
     async def preview(switch_id: str, body: Request_, user=Depends(admin)):
         try:
-            _sw, _creds, rows = await plan(switch_id, body)
+            sw, _creds, rows = await plan(switch_id, body)
         except writes.Refused as exc:
             raise HTTPException(exc.code, exc.text)
+        await note_own(sw, user, rows, preview=True)
         refused = [r for r in rows if r["refused"]]
         return {"rows": shown(rows), "blocked": bool(refused),
                 "note": ("not changed: " + ", ".join(f"port {r['port']} is {r['refused']}" for r in refused)) if refused else ""}
@@ -117,10 +142,17 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, sam
                 sw, creds, rows = await plan(switch_id, body)
             except writes.Refused as exc:
                 raise HTTPException(exc.code, exc.text)
+            await note_own(sw, user, rows)
             refused = [r for r in rows if r["refused"]]
             if refused:                                  # all or nothing
+                log.warning("refused: user %s asked to disable ports %s of %s: %s", user["username"],
+                            [r["port"] for r in refused], sw.name, "; ".join(sorted({r["refused"] for r in refused})))
                 raise HTTPException(409, "not changed: " + ", ".join(f"port {r['port']} is {r['refused']}" for r in refused))
             todo = [r for r in rows if r["change"]]
+            warned = [r for r in todo if r["warning"]]
+            risk = ", ".join(f"port {r['port']} is {r['warning']}" for r in warned)
+            if unread := [r for r in warned if r["port"] not in body.confirmed]:      # a warning nobody saw: ask again
+                raise HTTPException(409, NEEDS_YES + ", ".join(f"port {r['port']} is {r['warning']}" for r in unread))
             wanted = UP if body.up else DOWN
             results = {r["port"]: {"port": r["port"], "name": r["name"], "ok": True, "now": r["now"]} for r in rows}
             if todo:
@@ -131,7 +163,10 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, sam
                 for r, value in zip(todo, back):
                     results[r["port"]].update(ok=value == wanted, now="up" if value == UP else "down")
             request.state.journal_detail = (f"{sw.name[:60]}: {'enable' if body.up else 'disable'} "
-                                            f"{','.join(str(r['port']) for r in rows)[:120]}")
+                                            f"{','.join(str(r['port']) for r in rows)[:120]}"
+                                            + (f" (confirmed although {risk[:200]})" if warned else ""))
+            if warned:
+                log.warning("user %s confirmed disabling on %s although %s", user["username"], sw.name, risk)
             log.warning("user %s %s ports %s of %s", user["username"], "enabled" if body.up else "disabled",
                         [r["port"] for r in rows], sw.name)
             await live.patch(state, switch_id, {n: {"admin": r["now"]} for n, r in results.items()})

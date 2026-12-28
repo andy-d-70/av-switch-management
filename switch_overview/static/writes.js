@@ -41,7 +41,7 @@ function writesCard(initial) {
   } });
   const offRow = el("div", { class: "admin-form" }, el("label", {}, "PoE restart: seconds without power", offS));
   return setCard("Switch actions", "Lets administrators restart a device by its PoE port, blink the LEDs of a switch to find it (Locate) and turn its LEDs off (Dark mode). Also allows enabling and disabling ports, port descriptions, the cable test and the fan mode. Off by default.", status, form, offRow, msg,
-    el("p", { class: "muted" }, "A switch that is set to SNMPv3 with authentication and encryption writes with its own user (Admin > Baseline > SNMP): this write user is only for switches that are still on v2c. On each such switch, under System > SNMP: create an SNMPv3 user of its own with access mode \"read/write\", this name, both protocols and passwords. Then enable the actions at the page of the switch."));
+    el("p", { class: "muted" }, "A switch with an SNMPv3 access of its own (authentication and encryption) writes with that user (Admin > Baseline > SNMP). All others write with this write user: switches that read with the default access or are still on v2c. On each such switch, under System > SNMP: create an SNMPv3 user of its own with access mode \"read/write\", this name, both protocols and passwords. Then enable the actions at the page of the switch."));
 }
 
 // -> { card: for the switch page, tools: for the head of the front panel, line(port): for the port details }

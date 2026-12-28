@@ -44,7 +44,7 @@ From 0.1.2 or earlier, or installed before the project moved: see [INSTALL.md](I
 - **Be told:** switches report a lost link at once (SNMP traps); messages and alerts, also by mail or Teams
 - **Act, only if you allow it:** patch a port, restart a camera over PoE, blink a switch's LEDs to find it in the rack
 - **Keep order:** racks, inventory, comments, spanning tree advice, switch baseline, export to NetBox
-- **Control who sees what:** roles per site, VLANs and ports per user, one-time passwords, LDAP and single sign-on
+- **Control who sees what:** roles per site, VLANs and ports per user, one-time passwords and single sign-on
 
 ## Screenshots
 
@@ -98,7 +98,7 @@ Only the latest release gets fixes. Report vulnerabilities privately as describe
 **Overview and search**
 - Site list; move any switch to another site from its ☰ menu; a switch can be shown in several sites; racks (Inventory > Racks) with a place per switch and other devices (server, firewall, patch panel …)
 - Find any device as you type, by name, IP, MAC address or vendor: switch, port and VLAN
-- Colour tags on sites and switches (add, replace or remove a site's tag from its ☰ menu); give a user or an LDAP/SSO group a tag and they see what carries it
+- Colour tags on sites and switches (add, replace or remove a site's tag from its ☰ menu); give a user or an SSO group a tag and they see what carries it
 - Heartbeat line next to the version: green, red when a switch does not answer, amber for hardware or server problems; click it for the list and acknowledge items
 - Light, dark or automatic colour mode; phone-sized layout
 - Disable a switch that is offline on purpose: not polled, shown greyed
@@ -141,7 +141,7 @@ Only the latest release gets fixes. Report vulnerabilities privately as describe
 - NetBox export: CSV files for the bulk import (sites, devices, VLANs, interfaces, cables between known switches); no IP addresses, nothing is sent to NetBox
 
 **Users, rights and security**
-- Login required: local users (bcrypt), optional LDAP / Active Directory and single sign-on (OpenID Connect, e.g. Microsoft Entra ID)
+- Login required: local users (bcrypt), optional single sign-on (OpenID Connect, e.g. Microsoft Entra ID)
 - One-time passwords (TOTP, any authenticator app) with backup codes; login lockout; optional admin-login IP restriction; login networks per user; open sessions listed and ended; failed logins with Unlock; warning for the factory SNMP community
 - Users only look, and only at their sites. Roles per site for users or directory groups; VLANs per user (e.g. `1, 10-20, 100`) and port restrictions, enforced on the server; users who see only some sites get a connected map with bare nodes for the cores that join them
 - Administrators can simulate a local user (see what they see, look only); journal of sign-ins and every change in the web UI; optional syslog export
@@ -164,8 +164,9 @@ NETGEAR AV Line switches:
 - **Write (optional, off by default, SNMPv3 with a write user of its own, enabled per switch):**
   - restart the device on a PoE port (some series): [docs/POE.md](docs/POE.md); on several ports at once (not yet verified on hardware)
   - cable test (same result as the NETGEAR Engage controller)
-  - enable or disable ports (never an uplink, nor the port through which the app reaches the switch,
-    where the switch tells which one that is)
+  - enable or disable ports (never a link aggregation, nor the port through which the app reaches the switch,
+    where the switch tells which one that is; a link to a switch or router only after a warning, and only where the
+    switch knows the server's own address, as in the same subnet; the cable test follows the same rule)
   - set a port's description, fan mode (setting the fan mode not yet verified on hardware)
   - patch an access port into another untagged VLAN and save the switch configuration (some series, beta): [docs/PATCHING.md](docs/PATCHING.md)
   - **Locate** (blink a switch's LEDs to find it in the rack) and **Dark mode** (LEDs off), on firmware with LED control
@@ -179,7 +180,7 @@ NETGEAR AV Line switches:
 - **Tested with demo or made-up data only:** link aggregation, error counters, PoE budget, change history, live view, acknowledging hardware messages, PoE class, router interface details, RouterOS router nodes, VLAN-group names in per-user limits, SNMP settings per switch, the NetBox export (no import into a real NetBox yet)
 - **Alerts:** the alerts, log and teams are tested with local test traps only; Teams not against a real tenant
 - **Windows portable app:** tried on Windows and working; not every function checked there
-- **Login and server:** LDAP, single sign-on (made-up provider only), roles, disabled switches, pm2, uninstall, the installer's release choice and log rotation, password reset with a real mail server, network scan, autodiscover, discovery from the map, the outbound proxy, Safari / iPad
+- **Login and server:** single sign-on (made-up provider only), roles, disabled switches, pm2, uninstall, the installer's release choice and log rotation, password reset with a real mail server, network scan, autodiscover, discovery from the map, the outbound proxy, Safari / iPad
 - A healthy fan reporting a code NETGEAR's definition does not list (shown as normal); some models list more fans than they have
 
 ## Requirements
@@ -228,11 +229,9 @@ A login is always required. New passwords need at least 14 characters (changeabl
 
 - an htpasswd file with **bcrypt** entries (`htpasswd -B -C 12 FILE USER` or the `passwd`
   command); other hash types are ignored. Removing a user ends their sessions.
-- and/or LDAP / Active Directory (LDAPS or StartTLS only), either with a service
-  account (search + bind) or direct bind, optionally limited to one group.
 - and/or single sign-on with OpenID Connect (code flow with PKCE, signed ID tokens only).
   The provider's password rules and second factor apply. Entra ID: [docs/ENTRA-ID.md](docs/ENTRA-ID.md).
-- One-time passwords (TOTP, RFC 6238) for htpasswd, local and LDAP users (`auth.otp: required | optional | off`):
+- One-time passwords (TOTP, RFC 6238) for htpasswd and local users (`auth.otp: required | optional | off`):
   QR code or key for any authenticator app, 8 backup codes (stored as hashes, each works once), a used code is
   refused again, wrong codes are rate limited; secrets encrypted with `otp.key` next to the database.
   Per-user OTP exempt (admin toggle in Users) for service accounts or users with hardware tokens managed elsewhere.

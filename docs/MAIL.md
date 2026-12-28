@@ -1,7 +1,7 @@
 # Password reset by mail
 
 Users **created in the app** can set a new password with a link sent to their mail address.
-Not htpasswd users (the app cannot change that file) and not LDAP or SSO users (their
+Not htpasswd users (the app cannot change that file) and not SSO users (their
 password is at the provider).
 
 > Tested with a local test mail server and automated tests, **not yet with a real mail server
@@ -79,6 +79,6 @@ The test button shows the reason; log: `sudo grep -i mail /var/log/switch-overvi
   them. Each answer goes to both again, with the question, under the same subject.
 - Warnings: to an administrator ticked "By mail" in "Who is alerted"; which types are sent is ticked below that grid.
 - Own choice: your name (top right) > Message settings, column Email. For local users with a mail address and administrators with one in "Who is alerted"
-  (LDAP, single sign-on and htpasswd users without that have no address).
+  (Single sign-on and htpasswd users without that have no address).
 - One look for every mail: heading and subtitle of the login page. Texts in the recipient's language (English, German); password
   reset and test mails are English.

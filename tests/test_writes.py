@@ -10,7 +10,7 @@ from unittest import mock
 
 from starlette.testclient import TestClient
 
-from switch_overview import auth, config, portops, snmp, store, web, writes
+from switch_overview import live, auth, config, portops, snmp, store, web, writes
 
 PASSWORD = "correct-horse-battery"
 ORIGIN = {"origin": "http://testserver"}
@@ -96,7 +96,8 @@ class WritesTest(unittest.TestCase):
 
         async def look(sw, ifindexes):
             return {p["ifindex"]: {"admin": p["admin"], "neighbors": p["neighbors"], **({"lag": p["lag"]} if p.get("lag") else {}),
-                                   **({"poe": p["poe"]} if p.get("poe") else {})}
+                                   **({"poe": p["poe"]} if p.get("poe") else {}), **({"to_server": True} if p.get("to_server") else {}),
+                                   **({"way_certain": True} if p.get("way_certain") else {})}
                     for p in self.ports if p["ifindex"] in ifindexes}
 
         self.app = web.create_app(self.cfg, poll_fn=poll, poe_fn=poe, led_fn=led, admin_fn=admin_set,
@@ -199,6 +200,54 @@ class WritesTest(unittest.TestCase):
             self.assertTrue(self.ports_admin(blocked, False, path="/preview")["blocked"])
             self.assertEqual(self.admin_sets, [])                               # all or nothing
         self.assertEqual(self.ports_admin([2, 3], True)["results"][0]["ok"], True)   # enabling is always allowed
+
+    def test_the_own_way_to_the_switch_is_refused_and_written_down(self):
+        self.enable()
+        self.ports[0]["to_server"] = True
+        shown = self.ports_admin([1], False, path="/preview")
+        self.assertEqual((shown["blocked"], shown["rows"][0]["own_way"]), (True, True))
+        self.ports_admin([1], False, 409)
+        self.assertEqual(self.admin_sets, [])
+        noted = [tuple(r) for r in self.store._db.execute("SELECT * FROM admin_journal").fetchall() if "own_way_refused" in tuple(r)]
+        self.assertEqual(len(noted), 2)                                        # the preview and the try
+        self.ports_admin([1], False, path="/preview")                          # a repeated preview is not written again
+        self.assertEqual(sum("own_way_refused" in tuple(r) for r in self.store._db.execute("SELECT * FROM admin_journal")), 2)
+        self.assertTrue(any("port 1: disable" in str(v) for v in noted[0]))
+
+    def test_a_link_to_a_switch_is_disabled_only_after_a_warning_and_when_the_own_way_is_certain(self):
+        self.enable()
+        row = self.ports_admin([2], False, path="/preview")["rows"][0]
+        self.assertIn("cannot tell", row["refused"])                            # not certain: as before
+        for port in self.ports:
+            port["way_certain"] = True
+        shown = self.ports_admin([2], False, path="/preview")
+        self.assertEqual((shown["blocked"], bool(shown["rows"][0]["warning"])), (False, True))
+        self.assertIn("needs confirmation", self.ports_admin([2], False, 409)["detail"])
+        self.assertEqual(self.admin_sets, [])
+        for other in ([], [1]):                                                # a warning for another port does not count
+            self.post("/api/switches/one/ports-admin", {"ports": [2], "up": False, "confirmed": other}, 409)
+        self.assertEqual(self.admin_sets, [])
+        self.post("/api/switches/one/ports-admin", {"ports": [2], "up": False, "confirmed": [2]})
+        self.assertEqual(self.admin_sets, [("192.0.2.11", [2], 2)])
+        self.admin_sets.clear()
+        self.ports[0]["to_server"] = True                                      # the own way and an aggregation: never
+        for number in (1, 3):
+            self.post("/api/switches/one/ports-admin", {"ports": [number], "up": False, "confirmed": [number]}, 409)
+        self.assertEqual(self.admin_sets, [])
+
+    def test_a_reading_that_cannot_tell_keeps_the_mark_of_the_own_way(self):
+        class Stored:
+            async def aget(self, sid):
+                return {"snapshot": {"ports": [{"port": 3, "ifindex": 3, "admin": "up", "to_server": True}]}}
+
+        def read(**found):
+            async def look(sw, wanted):
+                return {3: {"admin": "up", "neighbors": [], **found}}
+            sw = type("Sw", (), {"id": "one", "kind": "switch"})()
+            return asyncio.run(live.ports({"store": Stored(), "port_ops_io": {"look": look}}, sw, [3]))[1][3].get("to_server")
+
+        self.assertTrue(read())                                    # could not tell: still protected
+        self.assertIsNone(read(way_certain=True))                  # certainly somewhere else now
 
     def test_the_state_is_read_again_after_a_change(self):
         state = "/api/switches/one/ports-admin/state"

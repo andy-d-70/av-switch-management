@@ -1402,7 +1402,17 @@ async function followPorts(sw, ports) {
   }
 }
 
-// enable or disable ports of one switch: a preview first, uplinks are never touched (the server refuses the whole request)
+// refused because it is the app's own way to the switch: not to be overlooked
+const ownWayBox = (ports) => el("div", { class: "alert warn", role: "alert" },
+  el("strong", {}, `⚠ Not allowed: port ${ports.join(", ")} is this app's own connection to the switch.`),
+  el("div", {}, "Changing it would cut the app off from the switch. The attempt is logged."));
+const isOwnWay = (message) => /reaches the switch through|connected through this port/.test(message || "");
+const warnBox = (text) => el("div", { class: "alert warn", role: "alert" }, el("strong", {}, "⚠ "), el("span", {}, text));
+const NEEDS_YES = "needs confirmation: ";          // the server asks: repeat the request with confirmed
+const linkWarning = (what) => `Warning: ${what}. It loses that link until the port is up again. Go on?`;
+
+// enable or disable ports of one switch: a preview first. A refused port refuses the whole request (the own way, an
+// aggregation); a link to a switch or router is cut only for the ports whose warning the preview showed
 async function openPortAdmin(sw) {
   let d;
   try { d = await api(`/api/switches/${encodeURIComponent(sw.id)}`); } catch (e) { window.alert(e.message); return; }
@@ -1416,36 +1426,49 @@ async function openPortAdmin(sw) {
   });
   const confirm = el("button", { type: "button", class: "btn approve", hidden: "" }, "Confirm");
   const body = () => ({ ports: boxes.filter((b) => b.box.checked).map((b) => Number(b.box.value)), up: action.value === "up" });
-  const call = async (path) => api(`/api/switches/${encodeURIComponent(sw.id)}/ports-admin${path}`, { method: "POST", body: JSON.stringify(body()) });
+  let previewed = null;          // exactly what the preview showed with its warnings: only that is confirmed
+  const call = async (path, what) => api(`/api/switches/${encodeURIComponent(sw.id)}/ports-admin${path}`, { method: "POST", body: JSON.stringify(what) });
+  const forget = () => { previewed = null; result.replaceChildren(); confirm.hidden = true; };
   const preview = async () => {
-    msg.textContent = ""; confirm.hidden = true;
-    if (!body().ports.length) { msg.textContent = "Choose at least one port."; return; }
+    msg.textContent = ""; forget();
+    const asked = body();
+    if (!asked.ports.length) { msg.textContent = "Choose at least one port."; return; }
     result.replaceChildren(el("p", { class: "muted" }, "Asking the switch …"));
     try {
-      const r = await call("/preview");
-      result.replaceChildren(...r.rows.map((x) => el("p", { class: x.refused ? "error" : "" },
-        `${x.refused ? "✘" : x.change ? "→" : "="} `, el("span", { translate: "no" }, x.name), `: ${x.refused ? `not allowed, ${x.refused}` : x.change ? `${x.now} → ${x.to}` : `already ${x.now}`}`, x.unknown && !x.refused && x.to === "down" ? el("span", { class: "muted" }, " · ", "No neighbour data: check that it is not an uplink") : null)),
-        ...(r.blocked ? [el("p", { class: "error" }, "Nothing is changed: an uplink must stay enabled. Take it out of the choice.")] : []));
+      const r = await call("/preview", asked);
+      if (JSON.stringify(asked) !== JSON.stringify(body())) { forget(); return; }          // the choice changed meanwhile
+      previewed = { ...asked, confirmed: r.rows.filter((x) => x.warning && x.change).map((x) => x.port) };
+      const own = r.rows.filter((x) => x.own_way).map((x) => x.port);
+      const warned = r.rows.filter((x) => x.warning && x.change).map((x) => warnBox(`Port ${x.port} is ${x.warning}. It loses that link until the port is enabled again.`));
+      result.replaceChildren(...(own.length ? [ownWayBox(own)] : []), ...warned, ...r.rows.map((x) => el("p", {},
+        `${x.refused ? "⚠" : x.change ? "→" : "="} `, el("span", { translate: "no" }, x.name), `: ${x.refused ? `not allowed, ${x.refused}` : x.change ? `${x.now} → ${x.to}` : `already ${x.now}`}`, x.unknown && !x.refused && x.to === "down" ? el("span", { class: "muted" }, " · ", "No neighbour data: check that it is not an uplink") : null)),
+        ...(r.blocked ? [warnBox("Nothing is changed: a port above cannot be disabled. Take it out of the choice.")] : []));
       confirm.hidden = r.blocked;
     } catch (e) { result.replaceChildren(); msg.textContent = e.message; }
   };
   confirm.addEventListener("click", async () => {
     confirm.hidden = true; msg.textContent = "";
+    if (!previewed) return;
     try {
-      const r = await call("");
+      const sent = previewed;
+      const r = await call("", sent);
       const good = r.results.every((x) => x.ok);
       result.replaceChildren(el("p", {}, el("b", {}, good ? "✔ OK" : "✘ Not OK")),
         ...r.results.map((x) => el("p", { class: x.ok ? "" : "error" }, `${x.ok ? "✔" : "✘"} `, el("span", { translate: "no" }, x.name), `: ${x.now}`)));
       await render();
-      if (good) followPorts(sw, body().ports);
-    } catch (e) { result.replaceChildren(); msg.textContent = e.message; }
+      if (good) followPorts(sw, sent.ports);
+    } catch (e) {
+      if (e.message.startsWith(NEEDS_YES)) { await preview(); msg.textContent = "A link appeared since the preview: read the warnings and confirm again."; return; }
+      result.replaceChildren(); msg.textContent = e.message;
+    }
   });
   const form = el("form", {}, el("label", {}, "Action", action), el("p", {}, el("b", {}, "Ports")),
     el("div", { class: "ports-pick" }, ...boxes.map((b) => b.row)), result,
     el("div", { class: "buttons" }, el("button", { type: "button", class: "btn light", onclick: preview }, "Preview"), confirm,
       el("button", { type: "button", class: "btn light", onclick: () => dialog.close() }, "Close")));
   form.addEventListener("submit", (e) => e.preventDefault());
-  action.addEventListener("change", () => { result.replaceChildren(); confirm.hidden = true; });
+  action.addEventListener("change", forget);
+  boxes.forEach((b) => b.box.addEventListener("change", forget));
   dialog.append(el("h3", {}, "Enable or disable ports"), el("p", { translate: "no" }, sw.name), form, msg);
   dialog.addEventListener("close", () => dialog.remove());
   document.body.append(dialog);

@@ -418,8 +418,8 @@ class Patcher:
             lldp = snmp.lldp_neighbors({column: await dev.walk(column) for column in LLDP})
             admins = await get_many(dev, [f"{snmp.IF_ADMIN}.{i}" for i in indexes])
             now = [(lldp.get(i, []), a not in (None, 0, i) and isinstance(a, int), up == 2) for i, a, up in zip(indexes, attached, admins)]
-            here = await snmp.way_here(dev, sw.host)
-            return egress, untagged, pvids, names, [(*n, i == here) for n, i in zip(now, indexes)], lldp
+            here, certain = await snmp.way_here(dev, sw.host)
+            return egress, untagged, pvids, names, [(*n, i == here, certain) for n, i in zip(now, indexes)], lldp
 
         try:
             egress, untagged, pvids, ifnames, live, _ = await self._run(sw, creds, read)
@@ -433,11 +433,12 @@ class Patcher:
         by_port = {p.get("port"): p for p in snap.get("ports") or []}
         for port, now in zip(ports, live):
             if now is not None and port in by_port:
-                seen_now, in_lag, off, to_server = now
+                seen_now, in_lag, off, to_server, certain = now
                 before = by_port[port]
                 # what is read now can only add a reason to refuse: an empty answer does not clear a known neighbour
                 by_port[port] = {**before, "neighbors": [*seen_now, *neighbors.of(before)],
-                                 **({"lag": before.get("lag") or "lag"} if in_lag else {}), **({"admin": "down"} if off else {}), "to_server": to_server}
+                                 **({"lag": before.get("lag") or "lag"} if in_lag else {}), **({"admin": "down"} if off else {}),
+                                 "to_server": to_server or bool(not certain and before.get("to_server"))}
         links = {n for n, p in by_port.items()
                  if remembered.get(n) or any(neighbors.known_switch(self.cfg, sid, x, known) for x in neighbors.of(p))}
         warning = ""
@@ -463,7 +464,7 @@ class Patcher:
             elif p.get("lag"):
                 reason = "part of a link aggregation"
             elif p.get("to_server"):
-                reason = "this server is connected through it"
+                reason = writes.OWN_WAY
             elif port in links:
                 reason = "a link to another switch"
             elif t:
@@ -746,9 +747,12 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, sam
     @app.post("/api/switches/{switch_id}/patch/preview", dependencies=[Depends(same_origin)])
     async def preview(switch_id: str, body: PreviewBody, user=Depends(admin)):
         try:
-            return await patcher().preview(switch_id, sorted(set(body.ports)), body.vlan)
+            found = await patcher().preview(switch_id, sorted(set(body.ports)), body.vlan)
         except Refused as exc:
             raise HTTPException(exc.code, exc.text)
+        if own := [p["port"] for p in found["ports"] if p["reason"] == writes.OWN_WAY]:
+            await writes.note_own_way(state["store"], user, cfg.switch(switch_id).name, own, "patch", preview=True)
+        return {**found, "ports": [{**p, "own_way": p["reason"] == writes.OWN_WAY} for p in found["ports"]]}
 
     @app.post("/api/switches/{switch_id}/patch", dependencies=[Depends(same_origin)])
     async def patch(switch_id: str, body: PatchBody, request: Request, user=Depends(admin)):

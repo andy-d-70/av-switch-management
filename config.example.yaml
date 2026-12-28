@@ -55,7 +55,7 @@ web:
     # cert_file: /etc/ssl/certs/switches.example.org.pem
     # key_file: /etc/ssl/private/switches.example.org.key
 
-# Login is always required. Local users and/or LDAP / Active Directory.
+# Login is always required. Local users and/or single sign-on.
 auth:
   session_hours: 12                 # a login never lasts longer than this
   idle_minutes: 30                  # logout after this long without activity; 0 = never
@@ -72,21 +72,6 @@ auth:
   #   htpasswd -B -C 12 /etc/switch-overview/htpasswd USER   (apache2-utils; -C 12 = cost)
   #   python -m switch_overview passwd USER
   htpasswd: /etc/switch-overview/htpasswd
-  # ldap:
-  #   enabled: true
-  #   url: ldaps://dc1.example.org          # ldap:// only together with start_tls: true
-  #   start_tls: false
-  #   ca_file: /etc/ssl/certs/example-ca.pem  # if the server CA is not in the system store
-  #   timeout: 5
-  #   # Variant A - search with a service account (recommended for AD):
-  #   bind_dn: "CN=svc-switchoverview,OU=Service,DC=example,DC=org"
-  #   bind_password: "change-me"
-  #   user_base: "OU=Users,DC=example,DC=org"
-  #   user_filter: "(&(objectClass=user)(sAMAccountName={username}))"
-  #   # Variant B - direct bind without service account:
-  #   # user_template: "{username}@example.org"
-  #   # Optional: only members of this group (nested groups work in AD):
-  #   required_group: "CN=AV-Viewers,OU=Groups,DC=example,DC=org"
   # Single sign-on (OpenID Connect). "sudo ./install.sh --setup sso" writes this for you.
   # In the lists admins, color_editors, discovery.users and idle_exempt, SSO users are
   # written "sso:name".

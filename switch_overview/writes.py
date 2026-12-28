@@ -83,9 +83,14 @@ def own_credentials(sw: config.SwitchCfg) -> dict[str, str] | None:
     return {"user": c.user, "auth": c.auth_protocol, "priv": c.priv_protocol, "auth_key": c.auth_key, "priv_key": c.priv_key}
 
 
-def credentials_for(database: str, values: dict[str, Any], sw: config.SwitchCfg) -> dict[str, str] | None:
-    """What a write to this switch uses: its own v3 access; else the system-wide write user (until the switch is on v3)."""
-    return own_credentials(sw) or credentials(database, values)
+def credentials_for(database: str, values: dict[str, Any], sw: config.SwitchCfg,
+                    defaults: config.SnmpCreds | None = None) -> dict[str, str] | None:
+    """What a write to this switch uses: its own v3 access, else the system-wide write user. A switch that merely has
+    the default access (usually a user that may only read) writes with the write user where one is entered."""
+    own = own_credentials(sw)
+    if own and defaults is not None and sw.snmp == defaults:
+        return credentials(database, values) or own
+    return own or credentials(database, values)
 
 
 def _finger(sw: config.SwitchCfg, creds: dict[str, str]) -> tuple:
@@ -226,6 +231,29 @@ async def warm(sw: config.SwitchCfg, creds: dict[str, str]) -> None:
     await _exchange(sw, creds, [snmp.SYS_UPTIME], None)
 
 
+OWN_WAY = "this server is connected through it"
+OWN_PORT = "this server is connected through this port"
+
+
+NOTED_S = 600                      # a preview that is repeated is written down once in this time
+_noted: dict[tuple, float] = {}
+
+
+async def note_own_way(store, user: dict[str, Any], switch: str, ports: list[int], action: str, preview: bool = False) -> None:
+    """Somebody asked for something that would have cut the app off: refused, and written down."""
+    which = ",".join(map(str, ports))[:80]
+    if preview:
+        key, now = (id(store), user["username"], switch, which, action), time.monotonic()
+        if now - _noted.get(key, -NOTED_S) < NOTED_S:
+            return
+        for old in [k for k, at in _noted.items() if now - at >= NOTED_S]:
+            del _noted[old]
+        _noted[key] = now
+    log.warning("refused: user %s asked to %s port %s of %s, the port this server reaches the switch through",
+                user["username"], action, which, switch)
+    await asyncio.to_thread(journal.record, store, user, "own_way_refused", "", f"{switch[:60]} port {which}: {action}")
+
+
 class Refused(Exception):
     def __init__(self, code: int, text: str):
         self.code, self.text = code, text
@@ -298,7 +326,7 @@ class Cycler:
         values = load(await asyncio.to_thread(store.settings_get))
         if values["switches"].get(sid) != sw.host:
             raise Refused(403, "writing is not switched on for this switch")
-        creds = await asyncio.to_thread(credentials_for, self.cfg.database, values, sw)
+        creds = await asyncio.to_thread(credentials_for, self.cfg.database, values, sw, self.cfg.snmp_defaults)
         if not creds:
             raise Refused(409, "no SNMPv3 access with encryption for this switch, and no write user: set the switch to v3 or enter a write user in the settings")
         return sw, creds
@@ -322,7 +350,7 @@ class Cycler:
         if found.get("lag"):
             raise Refused(409, "this port is part of a link aggregation")
         if found.get("to_server"):
-            raise Refused(409, "this server is connected through this port")
+            raise Refused(409, OWN_PORT)
         names = neighbors.names_of(await asyncio.to_thread(store.snapshots_all))
         remembered = (await asyncio.to_thread(store.uplink_ports_all)).get(sid, {}).get(port)
         if remembered or any(neighbors.known_switch(self.cfg, sid, n, names) for n in neighbors.of(found)):
@@ -345,7 +373,7 @@ class Cycler:
             skip = ("this port has no PoE" if not found.get("poe") else
                     "the port is disabled" if found.get("admin") == "down" else
                     "part of a link aggregation" if found.get("lag") else
-                    "this server is connected through it" if found.get("to_server") else
+                    OWN_WAY if found.get("to_server") else
                     "a link to another switch" if remembered.get(port) or any(
                         neighbors.known_switch(self.cfg, sid, n, names) for n in neighbors.of(found)) else
                     "PoE is switched off: it is left that way" if found.get("poe") == "disabled" else
@@ -624,7 +652,7 @@ class Cycler:
             while key in self.pending:
                 sw = self.cfg.switch(sid)
                 values = load(await asyncio.to_thread(self.state["store"].settings_get))
-                creds = await asyncio.to_thread(credentials_for, self.cfg.database, values, sw) if sw else None
+                creds = await asyncio.to_thread(credentials_for, self.cfg.database, values, sw, self.cfg.snmp_defaults) if sw else None
                 if sw and creds and sw.host == self.pending[key].get("host"):
                     try:
                         if what == LEDS:
@@ -745,7 +773,7 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, con
         if values["switches"].get(sw.id) == sw.host and ready:
             state["poe"].warm(sw.id)                   # the session is open when somebody clicks
         leds = state["poe"].leds_now.get(sw.id) or ((await state["store"].aget(sw.id) or {}).get("snapshot") or {}).get("leds")
-        return {"enabled": values["switches"].get(sw.id) == sw.host, "ready": ready, "own_v3": own_credentials(sw) is not None, "jobs": jobs, "off_s": values["off_s"] or OFF_S,
+        return {"enabled": values["switches"].get(sw.id) == sw.host, "ready": ready, "own_v3": own_credentials(sw) is not None and not (values["sealed"] and sw.snmp == cfg.snmp_defaults), "jobs": jobs, "off_s": values["off_s"] or OFF_S,
                 "leds": leds}
 
     @app.post("/api/writes/switch", dependencies=[Depends(same_origin)])
@@ -773,6 +801,8 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, con
         try:
             await state["poe"].begin(switch_id, port, user, request.state.client_ip)
         except Refused as exc:
+            if exc.text == OWN_PORT:
+                await note_own_way(state["store"], user, cfg.switch(switch_id).name, [port], "restart PoE")
             raise HTTPException(exc.code, exc.text)
         return {"ok": True}
 

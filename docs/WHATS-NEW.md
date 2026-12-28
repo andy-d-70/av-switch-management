@@ -7,6 +7,18 @@ exactly as its version (e.g. `0.1.5-beta`): the program opens the section of the
 Under it, a line `Released: 2026-12-09` gives the date shown next to the version.
 Notes for what is not released yet go under `Unreleased`; rename it to the version at the release.
 
+## Unreleased
+
+### Traffic of a port
+Click a port: its details show the traffic in and out, measured at that moment.
+
+### VLAN types of a switch
+*VLAN types* on the API user card lists the types a switch offers and what each one sets.
+
+### Your own connection is protected
+The app does not switch off, patch or cable test the port through which it reaches a switch. Other links to a
+switch or router can be disabled or cable tested after a warning, where the switch knows the server's own address.
+
 ## 0.3.0-beta
 Released: 2026-12-26
 

@@ -22,6 +22,10 @@ PYTHON = "3.13.17"
 PYTHON_SHA256 = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"                       # of the embeddable package; checked before it is used
 EXTRA = ["colorama==0.4.6"]              # needed on Windows only (by click), so not in requirements.txt
 OUT = ROOT / "dist" / "windows"
+# Not shipped: ldap3 (LGPL; the Windows app has no user accounts) and parts of Python that the app does not use and whose
+# libraries (liblzma, mpdec, expat) Python's licence file does not name. decimal falls back to pure Python.
+LEFT_OUT = ("ldap3",)
+UNUSED = ("_lzma.pyd", "_decimal.pyd", "pyexpat.pyd", "_elementtree.pyd")
 
 README = """AV Switch Management System - portable Windows app (beta)
 
@@ -79,9 +83,12 @@ def main() -> int:
     digest = hashlib.sha256(embed.read_bytes()).hexdigest()
     if digest != PYTHON_SHA256:
         sys.exit(f"{embed.name}: SHA-256 is {digest}, expected {PYTHON_SHA256 or '(none pinned)'}")
+    wanted = [line for line in (ROOT / "requirements.txt").read_text().splitlines() if not line.startswith(LEFT_OUT)]
+    pins = cache / "requirements-windows.txt"
+    pins.write_text("\n".join(wanted) + "\n")
     subprocess.run([sys.executable, "-m", "pip", "download", "--quiet", "--dest", str(wheels), "--no-deps",
                     "--only-binary=:all:", "--platform", "win_amd64", "--implementation", "cp",
-                    "--python-version", PYTHON, "-r", str(ROOT / "requirements.txt"), *EXTRA], check=True)
+                    "--python-version", PYTHON, "-r", str(pins), *EXTRA], check=True)
 
     name = f"AVSwitch-{__version__}-windows-x64"
     target = OUT / f"{name}.zip"
@@ -92,7 +99,7 @@ def main() -> int:
         tag = "python" + "".join(PYTHON.split(".")[:2])
         with zipfile.ZipFile(embed) as z:
             for n in z.namelist():
-                if n != f"{tag}._pth":
+                if n != f"{tag}._pth" and n not in UNUSED:
                     put(f"python/{n}", z.read(n))
         put(f"python/{tag}._pth", f"{tag}.zip\r\n.\r\nLib\\site-packages\r\n..\\app\r\n")   # nothing else is on the path
         for wheel in sorted(wheels.glob("*.whl")):

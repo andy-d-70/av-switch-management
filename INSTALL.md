@@ -1,6 +1,6 @@
 # Installation (Debian / Ubuntu Server)
 
-Version 0.3.0 beta. **Well tested on Debian 13** (guided install, systemd). **Not yet tested:** Ubuntu, pm2, `--user`, `--uninstall`, LDAP, single sign-on and mail
+Version 0.3.0 beta. **Well tested on Debian 13** (guided install, systemd). **Not yet tested:** Ubuntu, pm2, `--user`, `--uninstall`, single sign-on and mail
 with a real provider. Newer functions (network scan, autodiscover, map discovery, device search, hardware health,
 several sites, change history, live view, the outbound proxy and the installer's newest questions) are tested with demo data and test servers only.
 All commands as an admin user with `sudo`. The app itself never runs as root.
@@ -50,7 +50,7 @@ set up yet. Each question comes once; answer it, or skip it and use `--setup NAM
 
 That is usually all. The installer keeps config, users and data, repairs common mistakes in
 the config (asking first), asks once about what is not set up yet (reverse proxy on another
-host, outbound proxy, discovery networks, LDAP, single sign-on), restarts and checks that the app answers.
+host, outbound proxy, discovery networks, single sign-on), restarts and checks that the app answers.
 
 Administrators can click the version number (top left) to look for a newer release. Only
 then does the server contact `api.github.com`; nothing is installed by itself.
@@ -102,14 +102,13 @@ usermod -aG sudo YOUR_USER                        # then log in again
 | Outbound proxy (if any) | `http://host:port`, user and password | asked by the installer |
 | Server name / IP | for the certificate | `web.tls.hostnames` |
 | Own certificate (optional) | certificate and key file | `web.tls` |
-| LDAP / AD (optional) | server URL, bind account + password, user search base, group | `auth.ldap` |
 
 The repository is public: no GitHub account is needed.
 
 ### Behind an outbound proxy
 
 The installer asks for it first and uses it for packages and releases; the app uses it for the
-update check, single sign-on and Microsoft 365 mail (not for SNMP, LDAP or SMTP, which connect
+update check, single sign-on and Microsoft 365 mail (not for SNMP or SMTP, which connect
 directly). It is stored in `/etc/switch-overview/proxy.env` (root only). Only the steps before
 the installer need it by hand:
 
@@ -137,7 +136,7 @@ server (`RUNNING ...`), or with an error that says why (`NOT RUNNING: ...`):
 4. web access: built-in HTTPS on 8443 (self-signed or your certificate), a reverse proxy on
    this server or on another host; allowed clients
 5. first web user and password, and who is administrator; days to keep logs
-6. optional: LDAP / Active Directory, single sign-on
+6. optional: single sign-on
 
 It installs the packages, **creates a system user and a group** (see below), writes
 `/etc/switch-overview/config.yaml`, tests the switch, starts the app and enables it
@@ -154,7 +153,6 @@ sudo /opt/switch-overview/install.sh --setup web         # allowed clients, prox
 sudo /opt/switch-overview/install.sh --setup snmp        # default SNMP settings
 sudo /opt/switch-overview/install.sh --setup discovery   # networks for finding switches
 sudo /opt/switch-overview/install.sh --setup proxy       # outbound HTTP proxy
-sudo /opt/switch-overview/install.sh --setup ldap        # LDAP / Active Directory
 ```
 
 Also `--setup sso`, `--setup logs` and `--setup backup`. Users, mail, VLAN colours, sites and
@@ -206,8 +204,8 @@ At the first start the app copies the file's settings into its database. From th
   `auth.admin_allowed_ips`, `backup.password_file`.
 - **In the web UI** (counts at once): everything else. Sites and switches, discovery, backup schedule
   and destinations, who is alerted: *Settings*. SNMP: *Admin > Baseline > SNMP*. One-time passwords,
-  password rules, LDAP, single sign-on: *Admin > Users*, folder *Sign-in*.
-- `install.sh --setup snmp|discovery|ldap|sso|backup` writes the file and takes the answer over.
+  password rules, single sign-on: *Admin > Users*, folder *Sign-in*.
+- `install.sh --setup snmp|discovery|sso|backup` writes the file and takes the answer over.
 - Locked out, or a setting broke it (`so` as in section 3): `so settings reset` goes back to the
   file, `so settings show` prints what counts (no secrets). Then restart the service.
 
@@ -233,7 +231,7 @@ keep working. Changing a password ends that user's sessions.
 
 **One-time passwords** (`auth.otp`, default `required`): password users count down 5 logins without one, then set it
 up at login with any authenticator app; SSO users use the provider's. Lost phone: an administrator clicks
-"Reset OTP" in Users, or on the server `so otp-reset USERNAME [--source local|htpasswd|ldap]` (see `so()` below).
+"Reset OTP" in Users, or on the server `so otp-reset USERNAME [--source local|htpasswd]` (see `so()` below).
 To skip OTP for a service account or a user with an external token, click **Exempt OTP** in Users (the toggle
 is per user; the site-wide `auth.otp` setting is unchanged).
 Back up `/var/lib/switch-overview/otp.key` together with `data.db`: without it the stored secrets are useless.
@@ -405,13 +403,12 @@ core and aggregate switches that join their switches, as dashed boxes with name 
 
 **Roles** (Users page): viewers only look. A role adds rights - *disable and enable switches*,
 *discover, add and move switches*, *set VLAN colours* - and is assigned to a user or to a
-directory group for chosen sites, which they then also see. LDAP groups: enter the full DN;
-only direct memberships count and `auth.ldap.user_base` is needed. `color_editors` and
+directory group for chosen sites, which they then also see. `color_editors` and
 `discovery.users` in the config still work, on the sites the user sees. Discovery needs
 `discovery.networks` in any case.
 
 **Colour tags** (Settings page, administrators): coloured dots on sites and switches, for example *Core* red.
-A user or an LDAP/SSO group given a tag sees what carries it, in addition to their sites, to look only.
+A user or an SSO group given a tag sees what carries it, in addition to their sites, to look only.
 Everybody can filter the Sites page by tag.
 
 **Disable a switch** that is offline on purpose (☰ on its tile or page): it is not polled
@@ -427,7 +424,7 @@ brings it back. Its SNMP settings stay in use for switches added with them.
 
 - **Users** (*Admin* in the top bar): add and delete users, reset passwords, set the role
   *admin* or *viewer*. These users are stored in the database. Users in the `htpasswd`
-  file stay there (your way in if the database is lost); LDAP users only get a role.
+  file stay there (your way in if the database is lost).
 - **Arrange** (Sites page): drag sites and switches into order, for all users.
 - **Sort sites** (left pane, administrators): the ⇅ button, then drag or "Sort by floor" and save; same
   order as Arrange. A site's optional floor label ("Rename site" in its ☰) is shown in front of its name.
@@ -467,7 +464,7 @@ troubleshooting). Short: register an app with the redirect URI
 sudo /opt/switch-overview/install.sh --setup sso
 ```
 
-Local and LDAP logins keep working; keep one local administrator. Other OpenID Connect
+Local logins keep working; keep one local administrator. Other OpenID Connect
 providers work the same way: give the issuer URL instead of a tenant ID.
 
 ## VLANs
@@ -662,7 +659,7 @@ The app protects against network users and other accounts. Whoever has `root`, `
 service account can read everything, so:
 
 - Give `root` / `sudo` on this machine to as few people as possible; keep the system updated.
-- **What is encrypted:** in the database the web UI's settings (SNMP, LDAP and single sign-on
+- **What is encrypted:** in the database the web UI's settings (SNMP and single sign-on
   secrets), mail password / client secret, Teams webhook and one-time password secrets. The key,
   `otp.key`, lies next to the database: this helps if `data.db` alone leaks, not if the folder does.
 - **What is not:** switches, IP and MAC addresses, user names, journal, Intercom messages.

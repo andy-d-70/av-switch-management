@@ -76,6 +76,11 @@ class WriteCredentialsTest(unittest.TestCase):
         system = {"user": "w", "auth": "SHA", "priv": "AES", "sealed": "", "switches": {}}
         self.assertIsNone(writes.credentials_for(":memory:", system, v2))        # no write user either
         self.assertEqual(writes.credentials_for(":memory:", system, v3)["user"], "reader")
+        entered = {**system, "user": "writer", "sealed": "x", "auth": "SHA512", "priv": "AES"}
+        with mock.patch.object(writes.settings, "unseal", lambda database, sealed: {"auth_key": "a" * 8, "priv_key": "p" * 8}):
+            used = lambda defaults: writes.credentials_for(":memory:", entered, v3, defaults)["user"]
+            self.assertEqual(used(v3.snmp), "writer")          # it only has the default access: the write user
+            self.assertEqual(used(v2.snmp), "reader")          # an access of its own stays
 
     def test_authentication_without_encryption_does_not_write(self):
         sw = config.parse(CFG).switch("sw-2")

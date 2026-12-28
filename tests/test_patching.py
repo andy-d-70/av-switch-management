@@ -262,6 +262,13 @@ class PatchTest(unittest.TestCase):
         self.patch((3,), code=409)
         self.assertEqual(self.sw.sets, [])
 
+    def test_the_own_port_stays_refused_when_the_switch_cannot_tell_it_now(self):
+        self.ports[1]["to_server"] = True                                      # marked by the last poll; no ARP entry to read now
+        self.store.save_ok("one", time.time(), {"model": self.model, "vlans": {}, "ports": self.ports}, 0.1)
+        self.assertEqual(self.preview([2])["ports"][0]["reason"], writes.OWN_WAY)
+        self.patch((2,), code=409)
+        self.assertEqual(self.sw.sets, [])
+
     def test_vlan_not_on_the_switch(self):
         self.assertIn("not on this switch", self.preview([1], vlan=999, code=409)["detail"])
 

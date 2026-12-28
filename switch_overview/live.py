@@ -48,7 +48,9 @@ async def ports(state: dict[str, Any], sw: config.SwitchCfg, numbers: list[int])
         if not now:
             raise writes.Refused(502, f"the switch did not answer for port {number}")
         port.pop("lag", None)
-        port.pop("to_server", None)
+        if now.get("way_certain"):          # a reading that cannot tell leaves the mark of the own way as it is
+            port.pop("to_server", None)
+        port.pop("way_certain", None)
         before = port.get("oper")
         port.update(now)
         snmp.link_changed(port, before)
