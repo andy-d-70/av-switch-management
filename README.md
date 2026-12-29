@@ -133,7 +133,7 @@ Only the latest release gets fixes. Report vulnerabilities privately as describe
 - **Switch baseline** (administrators, menu Admin > Baseline; several named ones with a default, chosen per site or switch): say how switches should be set (syslog, NTP, DNS, time zone,
   location, SSH, Telnet, management network), per site where needed. Switches are read once a day and the differences listed;
   a difference can be accepted with a comment. Where writing is switched on for a switch (SNMPv3 write user) and corrections are
-  allowed for it, ticked settings can be corrected; the management address and DNS servers are only compared. **Not yet verified on hardware**, except SSH on/off, time zone and summer time.
+  allowed for it, ticked settings can be corrected, on one switch or on all switches of a site (preview first, one at a time, stop at the first failure); the management address and DNS servers are only compared. **Not yet verified on hardware**, except SSH on/off, time zone and summer time.
 - IGMP snooping advice, switch warnings and polling status on the Network page (administrators)
 
 **Inventory and export**
@@ -192,7 +192,7 @@ NETGEAR AV Line switches:
 
 ## Windows portable app (beta)
 
-The same app on one Windows PC (64 bit), without installation, reachable from that PC only. **[Download the Windows zip (0.3.1-beta)](https://github.com/andy-d-70/av-switch-management/releases/download/v0.3.1-beta/AVSwitch-0.3.1-beta-windows-x64.zip)** ([checksum and release notes](https://github.com/andy-d-70/av-switch-management/releases/tag/v0.3.1-beta)), unpack it on the PC and start `AVSwitch.exe` (tray icon). Or build the zip yourself on Linux with `python3 tools/build_windows.py` (needs Go). It offers to install or update in `%LOCALAPPDATA%\AVSwitch` (no administrator rights; data is kept), or runs from the unpacked folder. The program is not signed, so Windows may warn. Its data, including switch credentials, is in the `data` folder next to it; anyone who can copy that folder has them, so use an encrypted disk and delete it when done. It has the switch functions, without the server features (users and roles, mail, syslog and trap receivers, HTTPS, the built-in update) and without the vendor list. *Admin > Backup and import* exports the setup to one encrypted file and imports it into the next installation (a server's backup can be imported too), and keeps backups in a folder.
+The same app on one Windows PC (64 bit), without installation, reachable from that PC only. **[Download the Windows zip (0.3.1-beta)](https://github.com/andy-d-70/av-switch-management/releases/download/v0.3.1-beta/AVSwitch-0.3.1-beta-windows-x64.zip)** ([checksum and release notes](https://github.com/andy-d-70/av-switch-management/releases/tag/v0.3.1-beta)), unpack it on the PC and start `AVSwitch.exe` (tray icon). Or build the zip yourself on Linux with `python3 tools/build_windows.py` (needs Go). It offers to install or update in `%LOCALAPPDATA%\AVSwitch` (no administrator rights; data is kept), or runs from the unpacked folder. The program is not signed, so Windows may warn. Its data, including switch credentials, is in the `data` folder next to it; anyone who can copy that folder has them, so use an encrypted disk and delete it when done. Passwords may be as short as 4 characters (a server asks for 14 unless set otherwise) and the one-time password is optional. It has the switch functions, without the server features (users and roles, mail, syslog and trap receivers, HTTPS, the built-in update) and without the vendor list. *Admin > Backup and import* exports the setup to one encrypted file and imports it into the next installation (a server's backup can be imported too), and keeps backups in a folder.
 
 ## Demo
 
@@ -318,3 +318,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE).
+
+NETGEAR, Dante and other product names are trademarks of their respective owners. This project is independent and not
+affiliated with or endorsed by them.

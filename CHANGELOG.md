@@ -2,6 +2,13 @@
 
 Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 
+## Unreleased
+
++ Baseline page: apply chosen settings to all switches of a site, with a preview, one switch at a time
+- Windows app: warned at every start that the config file is world-readable
+~ Windows build: takes only the pinned packages, checked by their SHA-256
+~ A baseline correction counts as failed when the switch no longer answers or a written setting cannot be read back
+
 ## 0.3.1-beta (2026-12-28)
 
 + Guide for the read-only API user, from enabling SSH on the switch (docs/API-USER.md)

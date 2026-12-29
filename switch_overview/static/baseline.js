@@ -52,6 +52,7 @@ const BASELINE_ZONES = [
 let baselineScope = "";                         // "" = all sites
 let baselineSwitch = "";                        // the switch looked at: none until one is searched for
 let baselineProfile = "";                       // the named baseline in the editor: "" = the default one
+let baselineSite = "";                          // the site in "Apply to a site"
 // Copies what a log window shows. Without HTTPS the browser has no clipboard: then the text is selected and copied the old way
 function copyButton(box) {
   const button = el("button", { class: "btn light", type: "button" }, "Copy");
@@ -144,6 +145,145 @@ function renderSyslog(sites) {
   $("#sites").replaceChildren(el("div", { class: "status" }, el("div", { class: "toolbar" }, el("h1", {}, "Syslog")), receiverCard(),
     el("section", { class: "card stp-card" }, el("div", { class: "card-head" }, el("h2", {}, "Switch messages"), el("span", { class: "muted" }, "what a switch sent to the app")),
       el("div", { class: "pick-row" }, search.picker))));
+}
+
+// The baseline for a whole site: the chosen settings, shown per switch before anything is written, then one switch
+// after the other through the same correction as for a single one. SSH and Telnet can lock out: per switch only
+const BASELINE_ALONE = ["ssh", "telnet"];
+
+// why a switch of the site is left out; "" = it can be written
+const baselineLeftOut = (sw) => (!sw.writable ? "Writing is not switched on" : !sw.allowed ? "Corrections are not allowed"
+  : sw.error ? "Not reached" : !sw.rows.length ? "Not checked yet" : "");
+// what would be written to a switch: only settings that differ; additional entries are never removed from here
+const baselineChanges = (sw, chosen) => sw.rows.filter((r) => chosen.includes(r.item) && r.fix && r.state === "differs");
+// a list gets its missing entries; a syslog server set to the other transport is replaced (baseline.plan does the same)
+function baselineTo(r) {
+  if (!r.missing) return r.want;
+  const servers = r.missing.map((entry) => entry.split(" ")[0]);
+  const gone = r.item === "syslog_hosts" ? r.extra.filter((entry) => servers.includes(entry.split(" ")[0])) : [];
+  return `+ ${r.missing.join(", ")}${gone.length ? ` − ${gone.join(", ")}` : ""}`;
+}
+
+async function baselineSiteRun(plan, save) {
+  const lines = el("pre", { class: "livelog", translate: "no", tabindex: "0" });
+  const busy = el("span", { class: "spin", role: "img", "aria-label": "Working" });
+  const said = el("p", { class: "muted", role: "status" }, "Working …");
+  const stop = el("button", { class: "btn light", type: "button" }, "Stop after this switch");
+  const dialog = el("dialog", { class: "dialog wide" });
+  let stopped = false;
+  stop.onclick = () => { stopped = true; stop.disabled = true; };
+  dialog.addEventListener("cancel", (e) => { if (!busy.hidden) { e.preventDefault(); stop.click(); } });     // Esc
+  const close = el("button", { class: "btn light", type: "button", onclick: () => dialog.close() }, "Close");
+  close.hidden = true;
+  dialog.addEventListener("close", () => { stopped = true; dialog.remove(); });
+  dialog.append(el("h2", {}, "Applying the baseline", " ", busy), lines, said, el("div", { class: "admin-form" }, stop, copyButton(lines), close));
+  document.body.append(dialog);
+  dialog.showModal();
+  const note = (name, text) => { lines.textContent += `${name}: ${text}\n`; lines.scrollTop = lines.scrollHeight; };
+  const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
+  let done = 0, failed = "";
+  for (const { sw, items } of plan) {
+    if (stopped) break;
+    note(sw.name, "writing");
+    try {
+      const r = await post("/api/baseline/apply", { switch_id: sw.id, items });
+      if (r.failed.length || r.still.length) {
+        failed = [...r.failed, ...(r.still.length ? [`still differs: ${r.still.join(", ")}`] : [])].join(" · ");
+      } else if (save) {
+        note(sw.name, "saving on the switch");
+        await post("/api/baseline/save", { switch_id: sw.id });
+      }
+    } catch (e) { failed = e.message; }
+    if (failed) { note(sw.name, failed); break; }
+    done += 1;
+    note(sw.name, save ? "written, read back and saved" : "written and read back");
+  }
+  busy.hidden = true;
+  stop.hidden = true;
+  close.hidden = false;
+  const rest = plan.length - done - (failed ? 1 : 0);
+  said.textContent = `${done} of ${plan.length} switch(es) done.` + (failed ? " Stopped at the first failure." : "")
+    + (rest ? ` ${rest} not touched.` : "");
+}
+
+function baselineSiteCard(d, reload) {
+  const card = el("section", { class: "card stp-card" });
+  const site = el("select", {}, el("option", { value: "" }, "–"), ...d.sites.map((s) => el("option", { value: s.id, translate: "no" }, s.name)));
+  site.value = d.sites.some((s) => s.id === baselineSite) ? baselineSite : "";
+  const offered = d.fields.filter((f) => f.write && !BASELINE_ALONE.includes(f.name));
+  const boxes = new Map(offered.map((f) => [f.name, el("input", { type: "checkbox" })]));
+  const save = el("input", { type: "checkbox" });
+  const result = el("div", {});
+  const preview = el("button", { type: "button", class: "btn light" }, "Preview");
+  let choice = 0;                                       // a preview only holds for the choice it was made with
+  const forget = () => { choice += 1; result.replaceChildren(); };
+  site.addEventListener("change", () => { baselineSite = site.value; forget(); });
+  for (const box of [...boxes.values(), save]) box.addEventListener("change", forget);
+  const shown = (v) => (Array.isArray(v) ? v.join(", ") || "–" : v ?? "–");
+
+  preview.onclick = async () => {
+    const id = site.value, chosen = [...boxes].filter(([, box]) => box.checked).map(([name]) => name);
+    if (!id || !chosen.length) { result.replaceChildren(el("p", { class: "muted pad" }, "Choose a site and at least one setting.")); return; }
+    preview.disabled = true;
+    const made = choice;
+    const here = (data) => data.switches.filter((sw) => sw.site_ids.includes(id));
+    try {
+      // read the switches that can be written now, so that the preview is not yesterday's
+      const todo = here(d).filter((sw) => sw.writable && sw.allowed);
+      for (const [i, sw] of todo.entries()) {
+        if (made !== choice || !card.isConnected) return;           // changed or left while reading
+        result.replaceChildren(el("p", { class: "muted pad", role: "status" }, `Reading switch ${i + 1} of ${todo.length} …`));
+        await api("/api/baseline/check", { method: "POST", body: JSON.stringify({ switch_id: sw.id }) });
+      }
+      const data = await api("/api/baseline");
+      if (made !== choice || !card.isConnected) return;
+      draw(data, id, chosen, here(data));
+    } catch (e) {
+      if (!(e instanceof LoginRequired)) result.replaceChildren(el("p", { class: "warn-text pad" }, e.message));
+    } finally { preview.disabled = false; }
+  };
+
+  const draw = (data, id, chosen, switches) => {
+    const rows = [], plan = [];
+    for (const sw of switches) {
+      const why = baselineLeftOut(sw), changes = why ? [] : baselineChanges(sw, chosen);
+      const name = el("td", { translate: "no" }, sw.name);
+      if (!changes.length) {
+        rows.push(el("tr", {}, name, el("td", { class: "muted" }, why ? "Left out" : "Nothing to write"), el("td", { class: "muted" }, why), el("td", {}), el("td", {})));
+        continue;
+      }
+      plan.push({ sw, items: changes.map((r) => r.item) });
+      for (const [i, r] of changes.entries()) {
+        const to = el("span", { translate: "no" }, shown(baselineTo(r)));
+        rows.push(el("tr", {}, i ? el("td", {}) : name, el("td", {}, i ? "" : "Will be written"),
+          el("td", {}, BASELINE_LABELS[r.item] || r.label), el("td", { translate: "no" }, shown(r.have)), el("td", {}, to)));
+      }
+    }
+    for (const sw of data.disabled.filter((s) => s.site_ids.includes(id))) {
+      rows.push(el("tr", {}, el("td", { translate: "no" }, sw.name), el("td", { class: "muted" }, "Left out"), el("td", { class: "muted" }, "Switched off in the app"), el("td", {}), el("td", {})));
+    }
+    const apply = async () => {
+      const keeps = save.checked ? " This also keeps every other unsaved change on these switches." : "";
+      if (!confirm(`Write to ${plan.length} switch(es), one after the other?${keeps}`)) return;
+      forget();
+      await baselineSiteRun(plan, save.checked);
+      await reload();
+    };
+    result.replaceChildren(
+      rows.length ? el("div", { class: "tables" }, el("table", { class: "ports" },
+        el("thead", {}, el("tr", {}, ...["Switch", "", "Setting", "From", "To"].map((h) => el("th", {}, h)))),
+        el("tbody", {}, ...rows))) : el("p", { class: "muted pad" }, "This site has no switches."),
+      el("div", { class: "card-row" }, plan.length
+        ? el("button", { type: "button", class: "btn primary", onclick: apply }, `Apply to ${plan.length} switch(es)`)
+        : el("span", { class: "muted" }, "Nothing to write on this site.")));
+  };
+
+  card.append(el("div", { class: "card-head" }, el("h2", {}, "Apply to a site"), site, el("span", { class: "spacer" }), preview),
+    el("p", { class: "muted pad" }, "Writes the ticked settings to the switches of a site and its subsites that allow corrections, one after the other, and stops at the first failure. Entries are added, not removed. SSH and Telnet are set on each switch."),
+    el("div", { class: "card-row" }, ...offered.map((f) => el("label", {}, boxes.get(f.name), " ", el("span", {}, BASELINE_LABELS[f.name] || f.label)))),
+    el("div", { class: "card-row" }, el("label", {}, save, " ", el("span", {}, "Save on the switches"))),
+    result);
+  return card;
 }
 
 function renderBaseline(d) {
@@ -337,7 +477,7 @@ function renderBaseline(d) {
     el("span", { class: "spacer" }),
     el("button", { type: "button", class: "btn light refresh", onclick: reload }, "Refresh"),
     el("button", { type: "button", class: "btn primary", onclick: checkAll }, "Check all now")),
-    editor, finder, chosen));
+    editor, baselineSiteCard(d, reload), finder, chosen));
   // "Check all now" runs on the server: look again until it is done, without redrawing under somebody typing
   working("baseline", d.running);                       // the page is drawn again when the check is done
   if (d.running) setTimeout(async function follow() {

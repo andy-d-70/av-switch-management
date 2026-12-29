@@ -16,6 +16,8 @@ from typing import Any
 
 import yaml
 
+from . import winport
+
 log = logging.getLogger("switch_overview.config")
 
 _HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*"
@@ -296,6 +298,8 @@ def _creds(base: dict, override: dict | None, where: str = "snmp_defaults") -> S
 
 
 def _warn_permissions(path: str) -> None:
+    if winport.WINDOWS:          # no such file modes there: every file would look world-readable
+        return
     try:
         mode = os.stat(path).st_mode
     except OSError:

@@ -7,6 +7,25 @@ exactly as its version (e.g. `0.1.5-beta`): the program opens the section of the
 Under it, a line `Released: 2026-12-09` gives the date shown next to the version.
 Notes for what is not released yet go under `Unreleased`; rename it to the version at the release.
 
+## Unreleased
+
+### Baseline for a whole site
+*Admin > Baseline*, card *Apply to a site*: choose a site and tick the settings. *Preview* reads the switches and shows
+what changes on each, and why a switch is left out. They are written one after the other and the run stops at the first
+failure. Only switches that already allow corrections are written; saving on the switches is off unless you tick it.
+SSH and Telnet stay per switch.
+
+### How the Windows app differs from the server
+It is made for one person on one PC, often set up for a short time:
+* Passwords may be as short as 4 characters (a server asks for 14 unless set otherwise), and the one-time password is
+  optional.
+* It is reachable from that PC only. No other users or roles, no mail or alerts, no syslog or trap receiver, no HTTPS
+  setup and no built-in update.
+* The vendor list is not included.
+* Instead it exports and imports the whole setup, and keeps backups in a folder.
+* The program is not signed yet, so Windows may warn when it starts.
+* Its data folder holds the switch credentials: use an encrypted disk.
+
 ## 0.3.1-beta
 Released: 2026-12-28
 

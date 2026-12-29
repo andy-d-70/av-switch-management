@@ -26,6 +26,7 @@ PYTHON = "3.13.17"
 PYTHON_SHA256 = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"                       # of the embeddable package; checked before it is used
 EXTRA = ["colorama==0.4.6"]              # needed on Windows only (by click), so not in requirements.txt
 OUT = ROOT / "dist" / "windows"
+WHEELS_LOCK = ROOT / "tools" / "wheels.lock"
 # Not shipped: parts of Python that the app does not use and whose
 # libraries (liblzma, mpdec, expat) Python's licence file does not name. decimal falls back to pure Python.
 UNUSED = ("_lzma.pyd", "_decimal.pyd", "pyexpat.pyd", "_elementtree.pyd")
@@ -53,6 +54,21 @@ same of anyone you pass it on to: not to alter any copyright, trademark or paten
 Microsoft's trademarks in a program's name or in a way that suggests endorsement by Microsoft; not to run that code on
 platforms other than Microsoft's; and not to include it in malicious, deceptive or unlawful programs.
 """
+
+
+def check_wheels(wheels: list[Path], lock: Path, write: bool = False) -> None:
+    """Every package is the pinned one and none is missing or extra. write: pin what is there instead."""
+    found = {w.name: hashlib.sha256(w.read_bytes()).hexdigest() for w in wheels}
+    text = lock.read_text(encoding="utf-8") if lock.exists() else ""
+    if write:
+        head = "".join(line + "\n" for line in text.splitlines() if line.startswith("#"))
+        lock.write_text(head + "".join(f"{found[n]}  {n}\n" for n in sorted(found)), encoding="utf-8")
+        return
+    pinned = {name: digest for digest, name in (line.split() for line in text.splitlines() if line and line[0] != "#")}
+    wrong = sorted(n for n in pinned.keys() | found.keys() if pinned.get(n) != found.get(n))
+    if wrong:
+        raise ValueError(f"not the pinned packages ({lock.name}; after a version change: --lock, then compare with pypi.org):\n  "
+                         + "\n  ".join(wrong))
 
 
 def launcher() -> bytes:
@@ -95,6 +111,11 @@ def main() -> int:
     subprocess.run([sys.executable, "-m", "pip", "download", "--quiet", "--dest", str(wheels), "--no-deps",
                     "--only-binary=:all:", "--platform", "win_amd64", "--implementation", "cp",
                     "--python-version", PYTHON, "-r", str(ROOT / "requirements.txt"), *EXTRA], check=True)
+
+    try:
+        check_wheels(sorted(wheels.glob("*.whl")), WHEELS_LOCK, "--lock" in sys.argv)
+    except ValueError as exc:
+        sys.exit(f"not built, {exc}")
 
     name = f"AVSwitch-{__version__}-windows-x64"
     target = OUT / f"{name}.zip"

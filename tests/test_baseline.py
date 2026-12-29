@@ -1,5 +1,6 @@
 """Switch baseline: what is checked, what is listed, and what may be written."""
 import asyncio
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -147,6 +148,16 @@ class RulesTest(unittest.TestCase):
             baseline.plan(rows, ["ssh"], False, tables, {**scalars, baseline.SSH_KEYS: 4})
 
 
+class PermissionWarningTest(unittest.TestCase):
+    def test_no_warning_on_windows(self):
+        with tempfile.NamedTemporaryFile() as fh:
+            os.chmod(fh.name, 0o644)
+            with mock.patch.object(config.winport, "WINDOWS", True), self.assertNoLogs(config.log, "WARNING"):
+                config._warn_permissions(fh.name)
+            with mock.patch.object(config.winport, "WINDOWS", False), self.assertLogs(config.log, "WARNING"):
+                config._warn_permissions(fh.name)
+
+
 class SendTest(unittest.IsolatedAsyncioTestCase):
     """The requests a new syslog or NTP row takes, as the switch accepted them."""
 
@@ -227,6 +238,7 @@ class PageTest(unittest.TestCase):
             "sites": [{"name": "Hall", "switches": [{"name": "one", "host": "192.0.2.11"}]}]})
         app = web.create_app(self.cfg, poll_fn=poll, poe_fn=poll, led_fn=poll)
         self.admin = self.client(app, "boss", start=True)
+        self.checker = app.state.baseline()
         self.viewer = self.client(app, "viewer")     # the same running app: it is started once
         self.sid = self.cfg.all_switches()[0].id
         self.store = store.Store(self.cfg.database)
@@ -247,6 +259,32 @@ class PageTest(unittest.TestCase):
 
     def rows(self):
         return {r["item"]: r["state"] for r in self.admin.get("/api/baseline").json()["switches"][0]["rows"]}
+
+    def test_what_a_site_action_is_told(self):
+        got = self.admin.get("/api/baseline").json()
+        self.assertEqual(got["switches"][0]["site_ids"], [got["sites"][0]["id"]])
+        self.assertEqual(got["disabled"], [])
+        self.cfg.disabled[self.sid] = 0.0
+        got = self.admin.get("/api/baseline").json()
+        self.assertEqual((got["switches"], got["disabled"]), ([], [{"name": "one", "site_ids": [got["sites"][0]["id"]]}]))
+
+    def test_a_switch_that_is_silent_after_writing_counts_as_failed(self):
+        self.post("", {"values": {"location": "Stage"}})
+        r = self.admin.post("/api/writes", json={"user": "writer", "auth_key": "authentication-1",
+                                                 "priv_key": "privacy-pass-1", "own_password": PASSWORD})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.admin.post("/api/writes/switch", json={"switch_id": self.sid, "enabled": True, "own_password": PASSWORD})
+        self.post("/allow", {"switch_id": self.sid, "allowed": True})
+
+        async def silent(sw):
+            if self.sent:
+                raise ConnectionError("no response")
+            return dict(self.scalars), dict(self.tables)
+
+        with mock.patch.object(self.checker, "fetch_io", silent):
+            got = self.post("/apply", {"switch_id": self.sid, "items": ["location"]})
+        self.assertEqual((got["written"], got["failed"]), (1, ["no answer after writing: no response"]))
+        self.assertEqual(got["still"], ["Location"])
 
     def test_check_accept_and_correct(self):
         self.assertEqual(self.viewer.get("/api/baseline").status_code, 403)

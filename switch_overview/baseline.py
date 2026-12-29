@@ -737,6 +737,7 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, sam
         for sw in checker.switches():
             site = cfg.site(sw.site_id)
             switches.append({"id": sw.id, "name": sw.name, "site": cfg.label(site) if site else "",
+                             "site_ids": checker.sites_of(sw),
                              "checked": checker.times.get(sw.id), "error": checker.errors.get(sw.id),
                              "writable": may_write["switches"].get(sw.id) == sw.host and (bool(may_write["sealed"]) or writes.own_credentials(sw) is not None),
                              "allowed": allowed.get(sw.id) == sw.host, "rows": checker.rows(sw, values, parsed),
@@ -744,8 +745,10 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, sam
                              "own_profile": normal(parsed[0])["assign"].get(f"switch:{sw.id}", "")})
         fields = [{"name": n, "label": f["label"], "kind": f["kind"], "write": f["write"],
                    "choices": list(f["map"].values()) if f["kind"] == "choice" else None} for n, f in FIELDS.items() if not f.get("show")]
+        off = [{"name": s.name, "site_ids": checker.sites_of(s)} for s in cfg.all_switches()
+               if s.kind == "switch" and s.id in cfg.disabled]
         return {"fields": fields, "baseline": normal(load(values)), "sites": [{"id": s.id, "name": cfg.label(s)} for s in cfg.sites],
-                "switches": switches, "running": bool(checker.manual and not checker.manual.done()), "demo": cfg.demo,
+                "switches": switches, "disabled": off, "running": bool(checker.manual and not checker.manual.done()), "demo": cfg.demo,
                 "receiver": receiver_entry(values)}
 
     @app.post("/api/baseline", dependencies=[Depends(same_origin)])
@@ -928,12 +931,13 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, admin, sam
             failed += refused
             checker.note(sw.id, f"    refused: {refused[0]}" if refused else "    accepted by the switch")
         checker.note(sw.id, "reading back")
-        await checker.check(sw)                               # what counts is what the switch says
+        if await checker.check(sw) is None:                   # what counts is what the switch says
+            failed.append(f"no answer after writing: {checker.errors.get(sw.id)}")
         rows = checker.rows(sw, await run(state["store"].settings_get))
-        still = [r["label"] for r in rows if r["item"] in body.items and r["state"] == "differs"]
+        still = [r["label"] for r in rows if r["item"] in body.items and r["state"] in ("differs", "unreadable")]
         checker.note(sw.id, f"still differs: {', '.join(still)}" if still else "done: the switch says what was written")
         request.state.journal_detail = f"{sw.id}: {', '.join(body.items)}{f' ({len(failed)} refused)' if failed else ''}"
-        return {"written": len(steps) - len(failed), "failed": failed, "rows": rows, "still": still}
+        return {"written": len(steps) - len([f for f in failed if not f.startswith("no answer after")]), "failed": failed, "rows": rows, "still": still}
 
     @app.post("/api/baseline/save", dependencies=[Depends(same_origin)])
     async def save_on_switch(body: Save, request: Request, user=Depends(admin)):
