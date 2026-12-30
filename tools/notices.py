@@ -231,7 +231,7 @@ def check(archive: Path) -> None:
         if len(found) != sum(t.endswith(".dist-info") for t in tops):
             problems.append("a package in site-packages has no metadata")
         for needed in ("AVSwitch/app/THIRD-PARTY-NOTICES.txt", "AVSwitch/app/LICENSE", "AVSwitch/app/LICENSE-GO.txt",
-                       "AVSwitch/python/LICENSE.txt"):
+                       "AVSwitch/python/LICENSE.txt", "AVSwitch/app/oui.txt"):
             if needed not in names:
                 problems.append(f"missing: {needed}")
         for name in names:

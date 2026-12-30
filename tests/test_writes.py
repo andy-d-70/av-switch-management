@@ -158,10 +158,38 @@ class WritesTest(unittest.TestCase):
             for uplink in (2, 3):                                        # neighbour switch, link aggregation
                 self.post(f"/api/switches/one/ports/{uplink}/cable-test", code=409)
             self.assertEqual(self.puts, [])
+        self.objects[portops.FAN_MODE] = 1
+        self.admin.get("/api/switches/one")                            # read once: the model decides the modes
         self.post("/api/switches/one/fan", {"mode": "quiet"})
-        self.assertEqual(self.admin.get("/api/switches/one/fan").json(), {"mode": "quiet"})
-        self.post("/api/switches/one/fan", {"mode": "off"}, 422)        # the fans are never switched off
+        self.assertEqual(self.admin.get("/api/switches/one/fan").json()["mode"], "quiet")
+        self.post("/api/switches/one/fan", {"mode": "loud"}, 422)
         self.assertEqual(self.admin.get("/api/switches/one/events").json()["events"][0]["text"], "Link Up: 0/1")
+
+    def test_fan_modes_by_model(self):
+        self.enable()
+        self.assertEqual(portops.built_in_modes("M4250-8G2XF-PoE+"), ["off", "quiet", "cool"])
+        self.assertEqual(portops.built_in_modes("M4350-24G4XF"), ["quiet", "cool"])
+        self.assertEqual(portops.built_in_modes("M4250-40G8XF-PoE++"), ["quiet", "cool"])
+        for model in ("M4250-9G1F-PoE+", "M4300-8X8F", "something else"):
+            self.assertEqual(portops.built_in_modes(model), [])
+        self.objects[portops.FAN_MODE] = 4
+        self.admin.get("/api/switches/one")
+        model = self.admin.get("/api/switches/one/fan").json()["model"]
+        self.assertTrue(model.upper().startswith("M4250"), model)
+        self.post("/api/switches/one/fan", {"mode": "off"}, 409)                          # not confirmed
+        self.post("/api/switches/one/fan", {"mode": "auto"}, 409)                         # the model does not have it
+        self.assertEqual(self.objects[portops.FAN_MODE], 4)
+        self.post("/api/switches/one/fan", {"mode": "off", "confirmed": True})
+        self.assertEqual(self.objects[portops.FAN_MODE], 3)
+        self.post("/api/fan-modes", {"model": model, "modes": ["auto", "quiet"]})         # for the whole model
+        self.post("/api/switches/one/fan", {"mode": "auto"})
+        self.assertEqual(self.admin.get("/api/switches/one/fan").json()["modes"], ["auto", "quiet"])
+        self.post("/api/switches/one/fan", {"mode": "cool"}, 409)
+        site = self.admin.get("/api/sites").json()["sites"][0]["id"]
+        self.assertEqual(self.admin.get(f"/api/sites/{site}/fan").json()["modes"][:1], ["auto"])
+        rows = self.post(f"/api/sites/{site}/fan", {"mode": "quiet"})["rows"]
+        self.assertTrue(rows[0]["ok"], rows)
+        self.assertEqual(self.objects[portops.FAN_MODE], 4)
 
     def test_poe_restart_of_several_ports(self):
         self.enable()

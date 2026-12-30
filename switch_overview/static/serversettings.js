@@ -189,7 +189,7 @@ function serverSettingsCards(data) {
     plainCard("General and polling", "How often switches are read and what the app is called.", "general", [
       { key: "title", label: "Title" },
       { key: "poll_interval_minutes", label: "Poll every (minutes)", type: "number", placeholder: "15" },
-      { key: "refresh_on_view_seconds", label: "Read again on opening, if older than (seconds)", type: "number", placeholder: "60" },
+      { key: "refresh_on_view_seconds", label: "Read again on opening, if older than (seconds)", type: "number", placeholder: "10" },
       { key: "live_min_seconds", label: "Live view: shortest interval (seconds)", type: "number", placeholder: "10" },
       { key: "max_parallel_polls", label: "Switches read at the same time", type: "number", placeholder: "8" },
       { key: "client_search_days", label: "Keep seen devices (days, 0 = off)", type: "number", placeholder: "7" },

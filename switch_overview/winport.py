@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 WINDOWS = sys.platform == "win32"
 portable = False          # set by winapp: the portable app (first-steps guide, shorter passwords)
@@ -11,6 +12,27 @@ if WINDOWS:
     import msvcrt
 else:
     import fcntl
+LANGUAGES = ("en", "de")
+language_file: Path | None = None          # portable app: the chosen language; no file: that of Windows
+
+
+def system_language() -> str:
+    if WINDOWS:
+        return "de" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x07 else "en"
+    return "en"
+
+
+def language() -> str:
+    try:
+        chosen = language_file.read_text(encoding="utf-8").strip() if language_file else ""
+    except OSError:
+        chosen = ""
+    return chosen if chosen in LANGUAGES else system_language()
+
+
+def choose_language(lang: str) -> None:
+    if language_file and lang in LANGUAGES:
+        language_file.write_text(lang + "\n", encoding="utf-8")
 
 
 def try_lock(f) -> None:

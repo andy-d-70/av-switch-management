@@ -115,7 +115,7 @@ function apiUserCard() {
   let chosen = "";
   const found = el("div"), pick = el("div", { class: "pick-row" });
   api("/api/sites").then((d) => {
-    const choices = d.sites.flatMap((s) => s.switches.map((w) => ({ id: w.id, name: w.name, site: s.name })));
+    const choices = d.sites.flatMap((s) => s.switches.filter((w) => !w.disabled).map((w) => ({ id: w.id, name: w.name, site: s.name })));
     pick.replaceChildren(switchPicker(choices, "Switch to test with", (id) => { chosen = id; found.replaceChildren(); }).picker);
   }).catch((e) => adminError(msg, e));
   const swatch = (colour) => { const box = el("span", { class: "api-swatch" }, "■ "); box.style.color = colour; return box; };

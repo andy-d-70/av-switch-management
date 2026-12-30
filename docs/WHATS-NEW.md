@@ -7,7 +7,53 @@ exactly as its version (e.g. `0.1.5-beta`): the program opens the section of the
 Under it, a line `Released: 2026-12-09` gives the date shown next to the version.
 Notes for what is not released yet go under `Unreleased`; rename it to the version at the release.
 
-## Unreleased
+## 0.3.2-beta
+Released: 2026-12-30
+
+### Windows: installing and updating
+A window shows what is being done while the app is installed or updated. Starting another version from a different folder
+asks whether to stop the running one. **Info** in the menu of the icon next to the clock shows the version and links to
+the project page.
+
+### Fan modes
+The fan mode list now shows what the model has: most M4250 know Off, Quiet and Cool, the M4350 and the largest M4250 Quiet
+and Cool. Off asks for a confirmation. A site's menu sets one mode on all its switches and leaves those alone that do not
+have it. Where a switch reports a mode that is not listed, **Modes of this model** assigns them for all switches of the
+model.
+
+### Windows: language
+The app starts in the language of Windows (German, else English). **Language** in the menu of the icon next to the clock
+and the language button on the pages change the same setting.
+
+### Licences
+**What's new** has a button **Licences** with every part the program is built from and its licence.
+
+### Access light on the switch page
+Next to the SNMP version, administrators see a light for **SNMP**: green read and write, yellow read only, red no access,
+grey not checked. Hover over it for the reason. It is checked when you press **↻ Refresh** at the front panel. Where
+writing is switched on for the switch, the app writes the location back unchanged (the switch may then count its
+configuration as unsaved). Where it is off, nothing is written and the light stays grey.
+
+### Deleting a switch
+Removing or deleting a switch starts it over: its data, history, settings made in the app for SNMP, write actions and
+baseline choices are deleted, and restoring it does not bring them back. A replaced switch no longer gets the old one's
+access. Comments, tags and the rack place stay. A switch added in the app has *Delete switch* in its menu; a search can
+find it again.
+
+### Uplink arrow
+On the switch that is the root of spanning tree, the arrow is on the port through which the app reaches it.
+
+### Vendor names in the Windows app
+The app now comes with the vendor list, the same one as on a Linux server (Debian 13), so both name the same vendors.
+
+### Opening a switch
+The stored view is shown at once, now with a clear notice while the switch is read. New installations read again when the
+data is older than 10 seconds; an existing one keeps its value: *Settings*, *Read again on opening, if older than*.
+
+### Show mode
+In the menu of a switch or a site, **Show mode …**: the LEDs go dark and the fans to Quiet. **Show mode off** gives each
+switch back what it had before. What a model cannot do is left out and said. Administrators only, on switches where
+switch actions are enabled. Tried on one switch (M4250-8G2XF).
 
 ### Baseline for a whole site
 *Admin > Baseline*, card *Apply to a site*: choose a site and tick the settings. *Preview* reads the switches and shows
@@ -21,7 +67,6 @@ It is made for one person on one PC, often set up for a short time:
   optional.
 * It is reachable from that PC only. No other users or roles, no mail or alerts, no syslog or trap receiver, no HTTPS
   setup and no built-in update.
-* The vendor list is not included.
 * Instead it exports and imports the whole setup, and keeps backups in a folder.
 * The program is not signed yet, so Windows may warn when it starts.
 * Its data folder holds the switch credentials: use an encrypted disk.

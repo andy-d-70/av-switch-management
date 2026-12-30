@@ -210,6 +210,17 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, administra
 
     state["vlan_read"] = read_switch
 
+    def api_access(sw: config.SwitchCfg, snap: dict[str, Any] | None) -> dict[str, Any] | None:
+        """For the light on the switch page; None: this switch has no such interface."""
+        if sw.kind != "switch" or not supported(snap):
+            return None
+        found = results.get(sw.id)
+        if not found:
+            return {"state": "unknown", "why": "", "at": None}
+        return {"state": "ok" if found["ok"] else "none", "why": "" if found["ok"] else found["text"], "at": found["at"]}
+
+    state["api_access"] = api_access
+
     @app.get("/api/api-user")
     async def get_user(user=Depends(administrator)):
         login = account(await asyncio.to_thread(state["store"].settings_get))
@@ -236,7 +247,7 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, administra
     async def test(body: Test, user=Depends(administrator)):
         """Signs in to one switch and lists its VLANs. Nothing is saved, no colour changes."""
         sw = cfg.switch(body.switch_id)
-        if not sw or sw.kind == "router" or cfg.demo:
+        if not sw or sw.kind == "router" or sw.id in cfg.disabled or cfg.demo:
             raise HTTPException(404, "unknown switch")
         values = await asyncio.to_thread(state["store"].settings_get)
         login, name = account(values), body.user.strip()
@@ -258,7 +269,7 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, administra
     async def types(body: Types, user=Depends(administrator)):
         """The VLAN types one switch offers, read now with the saved user. Nothing is saved: a firmware may change the list."""
         sw = cfg.switch(body.switch_id)
-        if not sw or sw.kind == "router" or cfg.demo:
+        if not sw or sw.kind == "router" or sw.id in cfg.disabled or cfg.demo:
             raise HTTPException(404, "unknown switch")
         values = await asyncio.to_thread(state["store"].settings_get)
         login = account(values)
@@ -280,5 +291,5 @@ def register(app: FastAPI, state: dict[str, Any], cfg: config.AppCfg, administra
         sw = cfg.switch(switch_id)
         if not sw:
             raise HTTPException(404, "unknown switch")
-        await read_switch(sw, user)
+        await asyncio.gather(read_switch(sw, user), state["access_check"](sw))
         return {"result": results.get(sw.id)}

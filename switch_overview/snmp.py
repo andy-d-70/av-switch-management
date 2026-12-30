@@ -118,14 +118,16 @@ NETGEAR_CIST = "1.3.6.1.4.1.4526.10.1.2.15.10.1"
 BOX = "1.3.6.1.4.1.4526.10.43.1"
 FAN_STATE, FAN_RPM = f"{BOX}.6.1.3", f"{BOX}.6.1.4"
 PSU_STATE = f"{BOX}.7.1.3"
+FAN_MODE_COLUMN = f"{BOX}.21"                  # a scalar: the mode the fans are set to
+FAN_MODES = {1: "auto", 2: "cool", 3: "off", 4: "quiet"}
 TEMP_STATE, TEMP_C = f"{BOX}.8.1.4", f"{BOX}.8.1.5"
 SFP_TEMP, SFP_VOLT, SFP_BIAS, SFP_TX, SFP_RX, SFP_LOS, SFP_FAULT = (f"{BOX}.18.1.{n}" for n in (2, 3, 4, 5, 6, 8, 9))
 # NETGEAR-BOXSERVICES-PRIVATE-MIB. Not in it, but reported by healthy switches: 10 (fan), 11 (standby supply)
 FAN_STATES = {1: "not present", 2: "ok", 3: "failed", 4: "powering up", 5: "no power", 6: "not powering", 7: "incompatible"}
 PSU_STATES = {**FAN_STATES, 11: "standby"}
-FAN_STATES = {**FAN_STATES, 10: "normal (code 10)"}
+FAN_STATES = {**FAN_STATES, 10: "stopped"}           # seen whenever a fan stands still (mode off or quiet)
 TEMP_STATES = {0: "low", 1: "ok", 2: "warning", 3: "critical", 4: "shutdown", 5: "not present", 6: "not operational"}
-HEALTHY = {"not present", "ok", "powering up", "standby", "normal (code 10)"}
+HEALTHY = {"not present", "ok", "powering up", "standby", "stopped"}
 NO_LIGHT = -40000
 # vendor MIBs: agentPethPsePortEntry (power in mW, fault code) and agentSwitchCpuProcessGroup (CPU %, memory in KB)
 NETGEAR_PETH_MW, NETGEAR_PETH_FAULT = (f"1.3.6.1.4.1.4526.10.15.1.1.1.{n}" for n in (2, 9))
@@ -133,7 +135,7 @@ MEM_FREE, MEM_ALL, CPU_60S = (f"1.3.6.1.4.1.4526.10.1.1.4.{n}" for n in (1, 2, 1
 POE_FAULTS = {1: "no main power", 2: "short circuit", 3: "overload", 4: "power denied", 5: "too hot", 6: "start failed"}
 HEALTH_COLUMNS = [NETGEAR_CIST, FAN_STATE, FAN_RPM, PSU_STATE, TEMP_STATE, TEMP_C,
                   SFP_TEMP, SFP_VOLT, SFP_BIAS, SFP_TX, SFP_RX, SFP_LOS, SFP_FAULT,
-                  NETGEAR_PETH_MW, NETGEAR_PETH_FAULT, MEM_FREE, MEM_ALL, CPU_60S]
+                  NETGEAR_PETH_MW, NETGEAR_PETH_FAULT, MEM_FREE, MEM_ALL, CPU_60S, FAN_MODE_COLUMN]
 
 REQUIRED = {IF_OPER, IF_NAME}
 TEXT_COLUMNS = {IF_NAME, IF_ALIAS, ENT_MODEL, ENT_FIRMWARE, ENT_SERIAL, Q_VLAN_NAME,
@@ -920,7 +922,8 @@ def health(w: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
     if not (fans or psus or temps):
         return None
     return {"temp": max(temps) if temps else None, "fans": [{"state": s, "rpm": r} for s, r in zip(fans, rpm + [""] * len(fans))],
-            "psus": psus, **load_of(w), "problems": problems[:20]}
+            "psus": psus, **load_of(w), "problems": problems[:20],
+            **({"fan_mode": FAN_MODES[mode]} if (mode := (w.get(FAN_MODE_COLUMN) or {}).get("0")) in FAN_MODES else {})}
 
 
 def optics(w: dict[str, dict[str, Any]]) -> dict[int, dict[str, Any]]:

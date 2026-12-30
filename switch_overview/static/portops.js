@@ -107,13 +107,62 @@ async function openPoeCycle(sw) {
     el("p", {}, el("button", { type: "button", class: "btn light", onclick: preview }, "Preview"), go), result, msg);
 }
 
+// only what a model has is listed; what the switch itself reports is real, listed or not
+const FAN_NAMES = { auto: "Automatic", off: "Off", quiet: "Quiet", cool: "Cool" };
+const fanPick = (modes) => el("select", {}, ...modes.map((v) => el("option", { value: v }, FAN_NAMES[v])));
+const fanOffOk = (mode) => mode !== "off" || window.confirm("Switch the fans off? Without its fan the switch can overheat.");
+
 async function openFan(sw) {
-  let now;
-  try { now = (await api(swPath(sw, "/fan"))).mode; } catch (e) { window.alert(e.message); return; }
-  const mode = el("select", {}, ...[["auto", "Automatic"], ["quiet", "Quiet"], ["cool", "Cool"]].map(([v, t]) => el("option", { value: v }, t)));
-  mode.value = now === "off" ? "auto" : now;
-  rackDialog(`Fan mode: ${sw.name}`, [el("label", {}, "Mode", mode)], "Save", () => api(swPath(sw, "/fan"), { method: "POST", body: JSON.stringify({ mode: mode.value }) }));
+  let found;
+  try { found = await api(swPath(sw, "/fan")); } catch (e) { window.alert(e.message); return; }
+  const listed = found.modes.includes(found.mode);
+  const mode = fanPick(listed ? found.modes : [...found.modes, found.mode]);
+  mode.value = found.mode;
+  const parts = [el("label", {}, "Mode", mode)];
+  if (!listed) parts.push(el("p", { class: "alert warn" }, "The switch reports a fan mode that is not listed for this model."));
+  if (found.model) parts.push(el("button", { type: "button", class: "btn light", onclick: (ev) => {
+    ev.target.closest("dialog").close();
+    openFanModes(sw, found);
+  } }, "Modes of this model …"));
+  rackDialog(`Fan mode: ${sw.name}`, parts, "Save", async () => {
+    if (!fanOffOk(mode.value)) throw new Error("Nothing was changed.");
+    await api(swPath(sw, "/fan"), { method: "POST", body: JSON.stringify({ mode: mode.value, confirmed: mode.value === "off" }) });
+  });
   sheet([...document.querySelectorAll("dialog[open]")].pop());
+}
+
+function openFanModes(sw, found) {
+  const boxes = Object.entries(FAN_NAMES).map(([value, name]) => {
+    const box = el("input", { type: "checkbox", value });
+    box.checked = found.modes.includes(value) || found.mode === value;
+    return el("label", {}, box, " ", el("span", {}, name));
+  });
+  rackDialog(`Fan modes of ${found.model}`, [el("p", { class: "muted" }, "They apply to every switch of this model."), ...boxes], "Save",
+    () => api("/api/fan-modes", { method: "POST", body: JSON.stringify({ model: found.model,
+      modes: boxes.map((b) => b.querySelector("input")).filter((i) => i.checked).map((i) => i.value) }) }));
+}
+
+async function openSiteFan(site) {
+  let found;
+  const url = `/api/sites/${encodeURIComponent(site.id)}/fan`;
+  try { found = await api(url); } catch (e) { window.alert(e.message); return; }
+  if (!found.modes.length) { window.alert("No switch of this site has a fan setting."); return; }
+  const mode = fanPick(found.modes), result = el("div", {}), msg = el("p", { class: "muted", role: "status" });
+  mode.value = found.modes.includes("quiet") ? "quiet" : found.modes[0];
+  const go = el("button", { type: "button", class: "btn primary", onclick: async () => {
+    if (!fanOffOk(mode.value)) return;
+    go.disabled = true;
+    msg.textContent = "Setting …";
+    try {
+      const r = await api(url, { method: "POST", body: JSON.stringify({ mode: mode.value, confirmed: mode.value === "off" }) });
+      result.replaceChildren(...r.rows.map((x) => el("p", { class: x.ok ? "" : "muted" },
+        el("b", { translate: "no" }, x.name), ": ", el("span", {}, x.text))));
+      msg.textContent = "";
+    } catch (e) { msg.textContent = e.message; }
+    go.disabled = false;
+  } }, "Set on all switches");
+  opsDialog(`Fan mode: ${site.name}`, el("p", { class: "muted" }, "Switches whose model does not have the mode are left as they are."),
+    el("label", {}, "Mode", mode), el("p", {}, go), result, msg);
 }
 
 async function openEvents(sw) {
@@ -194,4 +243,40 @@ function portButtons(sw, p) {
   return el("div", { class: "mt8" }, el("div", { class: "portbtns" }, el("button", { type: "button", class: "btn light", onclick: describe }, "Description …"),
     p.media === "fiber" || off ? "" : act(cable, "Cable test"),
     act(power, off ? "Enable port" : "Disable port")), out);
+}
+
+// what showmode.py answers: listed here so that these texts are translated
+const SHOW_WORDS = ["on", "off", "no LED control", "no quiet fan mode", "off, as before", "was not on",
+  "nothing of show mode is possible on this switch", "writing is not switched on for this switch"];
+// show mode: LEDs dark and fans quiet; "off" gives back what each switch had. path: "switches/<id>" or "sites/<id>"
+async function openShow(path, name) {
+  const url = `/api/${path}/show-mode`;
+  const rows = el("div", {}), result = el("div", {}), msg = el("p", { class: "muted", role: "status" });
+  const load = async () => {
+    const found = await api(url);
+    rows.replaceChildren(...found.rows.map((x) => el("p", {}, el("b", { translate: "no" }, x.name), ": ",
+      el("span", {}, x.on ? "on" : "off"),
+      x.blocked ? el("span", { class: "muted" }, " · ", el("span", {}, x.blocked)) : null,
+      ...x.left_out.map((why) => el("span", { class: "muted" }, " · ", el("span", {}, why))))));
+    if (!found.rows.length) rows.replaceChildren(el("p", {}, "No switch here."));
+  };
+  try { await load(); } catch (e) { window.alert(e.message); return; }
+  const run = (on) => async (ev) => {
+    for (const b of buttons) b.disabled = true;
+    msg.textContent = "Setting …";
+    try {
+      const r = await api(url, { method: "POST", body: JSON.stringify({ on }) });
+      result.replaceChildren(...r.rows.map((x) => el("p", { class: x.ok ? "" : "alert" },
+        el("b", { translate: "no" }, x.name), ": ", el("span", {}, x.text),
+        ...(x.left_out || []).map((why) => el("span", { class: "muted" }, " · ", el("span", {}, why))))));
+      msg.textContent = "";
+      await load();
+      render();
+    } catch (e) { msg.textContent = e.message; }
+    for (const b of buttons) b.disabled = false;
+  };
+  const buttons = [el("button", { type: "button", class: "btn primary", onclick: run(true) }, "Show mode on"),
+    el("button", { type: "button", class: "btn light ml8", onclick: run(false) }, "Show mode off")];
+  opsDialog(`Show mode: ${name}`, el("p", { class: "muted" }, "LEDs dark and fans Quiet. Off gives each switch back what it had before."),
+    rows, el("p", {}, ...buttons), result, msg);
 }

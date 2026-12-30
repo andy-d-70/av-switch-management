@@ -117,7 +117,7 @@ class SiteCfg:
 class AppCfg:
     title: str = "AV Switch Management System"
     poll_interval_s: float = 900.0
-    refresh_on_view_s: float = 60.0
+    refresh_on_view_s: float = 10.0
     live_min_s: float = 10.0             # live view: a switch is not polled more often
     max_parallel_polls: int = 8
     client_search_days: int = 7             # how long seen devices are kept; 0 = not collected
@@ -326,7 +326,7 @@ def parse(raw: dict[str, Any]) -> AppCfg:
     cfg = AppCfg(
         title=product_title(str(raw.get("title", PRODUCT))),
         poll_interval_s=_number(raw, "poll_interval_minutes", 15, 1, 1440) * 60,
-        refresh_on_view_s=_number(raw, "refresh_on_view_seconds", 60, 0, 86400),
+        refresh_on_view_s=_number(raw, "refresh_on_view_seconds", 10, 0, 86400),
         live_min_s=_number(raw, "live_min_seconds", 10, 5, 3600),
         max_parallel_polls=int(_number(raw, "max_parallel_polls", 8, 1, 64)),
         client_search_days=int(_number(raw, "client_search_days", 7, 0, 90)),

@@ -9,12 +9,34 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // what belongs to the program and is replaced as a whole, so that nothing of an older version stays
 var parts = []string{"python", "app", "AVSwitch.exe", "README.txt"}
 
-func copyTree(from, to string) error {
+// buildOf is the build stamp of the program in this folder, "" where there is none (an older version).
+func buildOf(folder string) string {
+	raw, _ := os.ReadFile(filepath.Join(folder, "app", "BUILD"))
+	return strings.TrimSpace(string(raw))
+}
+
+// size is what install is going to copy.
+func size(from string) (total int64) {
+	for _, p := range parts {
+		filepath.WalkDir(filepath.Join(from, p), func(_ string, d fs.DirEntry, err error) error {
+			if err == nil && d.Type().IsRegular() {
+				if info, err := d.Info(); err == nil {
+					total += info.Size()
+				}
+			}
+			return nil
+		})
+	}
+	return total
+}
+
+func copyTree(from, to string, copied func(int64)) error {
 	return filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -39,21 +61,29 @@ func copyTree(from, to string) error {
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(out, in)
+		n, err := io.Copy(out, in)
+		copied(n)
 		return errors.Join(err, out.Close())
 	})
 }
 
 // install copies the parts of "from" into "to". First everything is copied beside the old parts, then they are
-// swapped; if that fails, the old version is put back.
-func install(from, to string) error {
+// swapped; if that fails, the old version is put back. progress (may be nil) hears how much of it is copied.
+func install(from, to string, progress func(done, total int64)) error {
 	if err := os.MkdirAll(to, 0o700); err != nil {
 		return err
+	}
+	total, bytes := size(from), int64(0)
+	copied := func(n int64) {
+		bytes += n
+		if progress != nil {
+			progress(bytes, total)
+		}
 	}
 	for _, p := range parts {
 		os.RemoveAll(filepath.Join(to, p+".new"))
 		os.RemoveAll(filepath.Join(to, p+".old"))
-		if err := copyTree(filepath.Join(from, p), filepath.Join(to, p+".new")); err != nil {
+		if err := copyTree(filepath.Join(from, p), filepath.Join(to, p+".new"), copied); err != nil {
 			return err
 		}
 	}

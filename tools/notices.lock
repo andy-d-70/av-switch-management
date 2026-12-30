@@ -1,4 +1,5 @@
 {
+ "http://deb.debian.org/debian/pool/main/i/ieee-data/ieee-data_20240722_all.deb": "3bc399924ecb60af22569cb34c07a66a6e4a68c49c78a60b479e7d4913fe54e0",
  "https://files.pythonhosted.org/packages/source/b/bcrypt/bcrypt-5.1.0.tar.gz": "2af663381d5f8846b05b05b375ec6f86f6d483990f4b902e95cf287ed86a8e77",
  "https://raw.githubusercontent.com/libffi/libffi/v3.4.6/LICENSE": "67894089811f93fca47a76f85e017da6f8582d4ba0905963c6e0f1ad6df7a195",
  "https://raw.githubusercontent.com/openssl/openssl/openssl-4.1.1/LICENSE.txt": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",

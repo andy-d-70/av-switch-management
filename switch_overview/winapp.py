@@ -47,13 +47,15 @@ def write_config(data: Path, port: int) -> Path:
 def first_password(htpasswd: Path, ask=getpass.getpass) -> None:
     if htpasswd.exists():
         return
-    print(f"First start: choose the password of the user '{ADMIN}' (at least {PASSWORD_MIN} characters).")
+    german = winport.language() == "de"
+    print(f"Erster Start: das Passwort des Benutzers '{ADMIN}' wählen (mindestens {PASSWORD_MIN} Zeichen)." if german
+          else f"First start: choose the password of the user '{ADMIN}' (at least {PASSWORD_MIN} characters).")
     while True:
-        first = ask("Password: ")
+        first = ask("Passwort: " if german else "Password: ")
         if len(first) < PASSWORD_MIN:
-            print("Too short.")
-        elif ask("Again: ") != first:
-            print("The two differ.")
+            print("Zu kurz." if german else "Too short.")
+        elif ask("Noch einmal: " if german else "Again: ") != first:
+            print("Die beiden sind verschieden." if german else "The two differ.")
         else:
             auth.set_htpasswd_user(str(htpasswd), ADMIN, first)
             return
@@ -160,6 +162,7 @@ def main(argv: list[str] | None = None) -> int:
     winport.portable, auth.PASSWORD_FLOOR = True, PASSWORD_MIN
     data = args.data.resolve()
     data.mkdir(parents=True, exist_ok=True)
+    winport.language_file = data / "language"
     config_path = write_config(data, args.port)
     port = (yaml.safe_load(config_path.read_text(encoding="utf-8")).get("web") or {}).get("port", PORT)
     url = f"http://127.0.0.1:{port}/"
@@ -190,7 +193,8 @@ def main(argv: list[str] | None = None) -> int:
         tell("No password yet: start the app with AVSwitch.exe.")
         return 1
     (data / "stop").unlink(missing_ok=True)
-    clients.OUI_FILES = (*clients.OUI_FILES, str(data / "oui.txt"))      # vendor names, if the list is put there
+    # vendor names: a list the user put into the data folder, else the one that came with the app
+    clients.OUI_FILES = (*clients.OUI_FILES, str(data / "oui.txt"), str(Path(__file__).resolve().parent.parent / "oui.txt"))
     logging.basicConfig(level="INFO", format=cli.LOG_FORMAT, handlers=[] if windowless else None)
     logging.getLogger().setLevel("INFO")
     log_to(logs / "app.log")

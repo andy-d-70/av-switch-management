@@ -23,6 +23,20 @@ async def patch(state: dict[str, Any], switch_id: str, changes: dict[int, dict[s
         state["poller"]._spawn(again())
 
 
+async def fan_mode(state: dict[str, Any], switch_id: str, mode: str) -> None:
+    """The same for the fan mode shown in the status line."""
+    lock = state["poller"].locks.setdefault(switch_id, asyncio.Lock())
+
+    async def again() -> None:
+        async with lock:
+            await asyncio.to_thread(state["store"].fan_mode_patch, switch_id, mode)
+
+    busy = lock.locked()
+    await asyncio.to_thread(state["store"].fan_mode_patch, switch_id, mode)
+    if busy:
+        state["poller"]._spawn(again())
+
+
 async def ports(state: dict[str, Any], sw: config.SwitchCfg, numbers: list[int]) -> tuple[dict[str, Any], dict[int, dict[str, Any]]]:
     """-> (stored snapshot, {port number: port with the live values}). Raises writes.Refused if the switch does not answer."""
     store = state["store"]

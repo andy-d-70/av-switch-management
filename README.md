@@ -12,7 +12,7 @@ patched where. In an AV network the question is usually "what is on that port, a
 dark?" This answers it in the browser, without a login on each switch. Small footprint: a modest VM
 is enough. No Docker, never runs as root. English and German.
 
-> **Status: BETA 0.3.1. Well tested on Debian 13.** [What has been verified on real hardware](#tested-on-real-hardware).
+> **Status: BETA 0.3.2. Well tested on Debian 13.** [What has been verified on real hardware](#tested-on-real-hardware).
 
 Formerly *Switch Overview*; folders, the service and the commands keep the name `switch-overview` for now.
 
@@ -72,19 +72,6 @@ The same pages in a narrow window (demo data). The phone and iPad views are gett
 |---|---|
 | ![Switch on an iPad](docs/screenshots/ipad-switch.png) | ![Map on an iPad](docs/screenshots/ipad-map.png) |
 
-### Design mockups
-
-Early design drafts: the running UI has more pages and controls.
-
-The UI is laid out for screens of 1920 px and wider. Mockups with sample data:
-
-| Sites | Switch |
-|---|---|
-| ![Sites](docs/screenshots/sites.png) | ![Switch](docs/screenshots/switch.png) |
-
-Switch view: port colour = untagged VLAN, coloured strip = tagged VLANs, faded = no link,
-hatched = tagged only. Sources in [`docs/mockups/`](docs/mockups/).
-
 ## Security
 
 The app reads your switches over SNMP. Writing is off by default: an administrator enables it per switch, and it then uses its own encrypted SNMPv3 user.
@@ -107,7 +94,7 @@ Only the latest release gets fixes. Report vulnerabilities privately as describe
 - Front panel: port colour = untagged VLAN, strip = tagged VLANs; port details with neighbour, MAC, vendor, PoE, errors, SFP values, and the traffic in and out measured when you click a port; arrows mark the uplink and links to other switches (from spanning tree), access points (LLDP) have a symbol
 - Hardware health: temperature, fans, power supplies and SFP optics (not on every model)
 - Firmware, boot code, CPU and memory load; PoE watts and fault per port (not yet verified on hardware)
-- Administrators, where switch actions are enabled: enable or disable ports, restart PoE on several ports, port description, cable test, fan mode; the switch's own event log (on hardware so far: enable and disable, port description, cable test)
+- Administrators, where switch actions are enabled: enable or disable ports, restart PoE on several ports, port description, cable test, fan mode (per switch or site, by model); the switch's own event log (on hardware so far: enable and disable, port description, cable test)
 - Hint where a switch has older firmware or boot code than another one of its series; rediscover a switch; SNMP debug view (administrators)
 - Link aggregation, port error counters, PoE budget (per switch, per site, in total) and PoE class (0-4); history of VLAN and port changes
 - Live view (read again every 10 to 60 seconds); handout of a switch as a one-page PDF (A4/A3/Letter/Legal) or PNG
@@ -159,6 +146,8 @@ Only the latest release gets fixes. Report vulnerabilities privately as describe
 NETGEAR AV Line switches:
 
 - **Read:** ports, VLANs, neighbours, PoE and link state by SNMP v2c; hardware health
+- **Show mode:** LEDs dark and fans quiet for a switch or a site; off gives back what was there before (by hand; tried on an M4250-8G2XF)
+- **Access light:** SNMP access per switch (read and write, read only, none), checked on Refresh; only where writing is switched on is the location written back unchanged
 - **API user:** VLAN list with types and colours over the switch's web interface, and the VLAN types a switch offers (not every model)
 - **Traps:** link and PoE traps of a switch arrive over SNMPv3 and show up as events
 - **Write (optional, off by default, SNMPv3 with a write user of its own, enabled per switch):**
@@ -168,7 +157,7 @@ NETGEAR AV Line switches:
     where the switch tells which one that is; a link to a switch or router only after a warning, and only where the
     switch knows the server's own address, as in the same subnet; the cable test follows the same rule)
   - move the untagged ports of a VLAN to another one, from the VLAN's page (first version, tried on one switch)
-  - set a port's description, fan mode (setting the fan mode not yet verified on hardware)
+  - set a port's description, fan mode (modes by model; tried on an M4250-8G2XF)
   - patch an access port into another untagged VLAN and save the switch configuration (some series, beta): [docs/PATCHING.md](docs/PATCHING.md)
   - **Locate** (blink a switch's LEDs to find it in the rack) and **Dark mode** (LEDs off), on firmware with LED control
   - correct settings that differ from your **switch baseline** and save the configuration, allowed per switch on its own (not yet verified on hardware)
@@ -192,7 +181,7 @@ NETGEAR AV Line switches:
 
 ## Windows portable app (beta)
 
-The same app on one Windows PC (64 bit), without installation, reachable from that PC only. **[Download the Windows zip (0.3.1-beta)](https://github.com/andy-d-70/av-switch-management/releases/download/v0.3.1-beta/AVSwitch-0.3.1-beta-windows-x64.zip)** ([checksum and release notes](https://github.com/andy-d-70/av-switch-management/releases/tag/v0.3.1-beta)), unpack it on the PC and start `AVSwitch.exe` (tray icon). Or build the zip yourself on Linux with `python3 tools/build_windows.py` (needs Go). It offers to install or update in `%LOCALAPPDATA%\AVSwitch` (no administrator rights; data is kept), or runs from the unpacked folder. The program is not signed, so Windows may warn. Its data, including switch credentials, is in the `data` folder next to it; anyone who can copy that folder has them, so use an encrypted disk and delete it when done. Passwords may be as short as 4 characters (a server asks for 14 unless set otherwise) and the one-time password is optional. It has the switch functions, without the server features (users and roles, mail, syslog and trap receivers, HTTPS, the built-in update) and without the vendor list. *Admin > Backup and import* exports the setup to one encrypted file and imports it into the next installation (a server's backup can be imported too), and keeps backups in a folder.
+The same app on one Windows PC (64 bit), without installation, reachable from that PC only. **[Download the Windows zip (0.3.2-beta)](https://github.com/andy-d-70/av-switch-management/releases/download/v0.3.2-beta/AVSwitch-0.3.2-beta-windows-x64.zip)** ([checksum and release notes](https://github.com/andy-d-70/av-switch-management/releases/tag/v0.3.2-beta)), unpack it on the PC and start `AVSwitch.exe` (tray icon). Or build the zip yourself on Linux with `python3 tools/build_windows.py` (needs Go). It offers to install or update in `%LOCALAPPDATA%\AVSwitch` (no administrator rights; data is kept), or runs from the unpacked folder. The program is not signed, so Windows may warn. Its data, including switch credentials, is in the `data` folder next to it; anyone who can copy that folder has them, so use an encrypted disk and delete it when done. Passwords may be as short as 4 characters (a server asks for 14 unless set otherwise) and the one-time password is optional. It has the switch functions, without the server features (users and roles, mail, syslog and trap receivers, HTTPS, the built-in update). Vendor names come from the same list as on a Linux server. *Admin > Backup and import* exports the setup to one encrypted file and imports it into the next installation (a server's backup can be imported too), and keeps backups in a folder.
 
 ## Demo
 
@@ -318,6 +307,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE).
+
+All parts used and their licences: [docs/LICENCES.md](docs/LICENCES.md).
 
 NETGEAR, Dante and other product names are trademarks of their respective owners. This project is independent and not
 affiliated with or endorsed by them.

@@ -19,7 +19,7 @@ class HealthTest(unittest.TestCase):
 
     def test_fan_code_10_is_no_problem(self):
         found = snmp.health({snmp.FAN_STATE: {"1.0": 10}})
-        self.assertEqual((found["fans"][0]["state"], found["problems"]), ("normal (code 10)", []))
+        self.assertEqual((found["fans"][0]["state"], found["problems"]), ("stopped", []))
 
     def test_unknown_codes_are_problems(self):
         found = snmp.health(self.tables(**{snmp.FAN_STATE: {"1.0": 3, "1.1": 2}, snmp.TEMP_STATE: {"1.0": 1, "1.1": 3}}))
@@ -46,6 +46,13 @@ class HealthTest(unittest.TestCase):
         node, = topology.build(cfg, rows)["nodes"]
         self.assertEqual((node["priority"], node["problems"], node["also"]), (0, ["Fan 1"], []))
 
+
+
+class FanModeTest(unittest.TestCase):
+    def test_the_mode_the_fans_are_set_to(self):
+        walked = {snmp.FAN_STATE: {"1.0": 2}, snmp.TEMP_C: {"1.0": 40}}
+        self.assertNotIn("fan_mode", snmp.health(walked))
+        self.assertEqual(snmp.health({**walked, snmp.FAN_MODE_COLUMN: {"0": 4}})["fan_mode"], "quiet")
 
 if __name__ == "__main__":
     unittest.main()

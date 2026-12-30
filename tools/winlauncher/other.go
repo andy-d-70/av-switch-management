@@ -3,4 +3,6 @@
 package main
 
 // the program is for Windows; this lets the file copying be tested elsewhere
+var home string
+
 func main() {}

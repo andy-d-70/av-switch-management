@@ -149,6 +149,8 @@ function showLogin() {
 async function loginText() {
   const text = await api("/api/login-page").catch(() => null);
   if (!text) return;
+  // the Windows app names its language before anybody is logged in
+  if (text.language && text.language !== LANG && keepLanguage(text.language)) { location.reload(); return; }
   $("#login-heading").textContent = text.heading; if (text.heading) document.title = text.heading; $("#login-sub").textContent = text.subtitle;
   $("#sso").textContent = text.sso || ""; $("#sso").hidden = !text.sso;
   $("#forgot-link").hidden = !text.reset;
@@ -197,8 +199,11 @@ const SINGLE_ROW = new Set(["M4250-8G2XF-PoE+", "M4250-10G2F-PoE+", "M4250-10G2X
 const VLANS_SHOWN = 5;                // more tagged VLANs than this: "T" on the panel, folded list
 // The ports that lead towards the network's root: spanning tree's root port (the root switch has none). A link
 // aggregation counts with all its members.
-function uplinkPorts(ports) {
-  const found = ports.filter((p) => p.stpx?.root_port);
+// The root itself has no root port: there it is the port through which this app reaches the switch, if a network
+// device announces itself on it (a PC plugged in directly does not).
+function uplinkPorts(ports, root = false) {
+  let found = ports.filter((p) => p.stpx?.root_port);
+  if (!found.length && root) found = ports.filter((p) => p.to_server && p.neighbors.length);
   const lags = new Set(found.map((p) => p.lag).filter(Boolean));
   return new Set([...found, ...ports.filter((p) => lags.has(p.lag))].filter((p) => p.oper === "up").map((p) => p.port));
 }
@@ -437,7 +442,7 @@ async function readColours(sw) {
   render();                                        // at once; the web interface of a switch may take long or not answer
   if (!me.admin) return;
   const r = await api(`/api/vlan-read/${encodeURIComponent(sw.id)}`, { method: "POST" }).catch(() => null);
-  if (r?.result?.ok) render();
+  if (r) render();                                 // colours, and the access lights
 }
 
 // the sockets of a router, then its radios: so that "1" on the drawing is the first network socket
@@ -876,7 +881,7 @@ function setBackup(router, sites) {
 // buttons for one discovered entry (port details and list on the sites page)
 // undo "add to site" for a wrong device
 async function removeFromSite(host, site) {
-  if (!window.confirm(`Remove this switch from ${site}? It stays in the list of discovered switches.`)) return;
+  if (!window.confirm(`Remove this switch from ${site}? It stays in the list of discovered switches. Its data, history, SNMP settings, write actions and baseline choices are deleted.`)) return;
   try {
     await api(`/api/discovered/${encodeURIComponent(host)}/unadd`, { method: "POST" });
     if (location.hash.startsWith("#/switch/") && pageDevice?.host === host) backToSite();
@@ -1132,7 +1137,7 @@ function switchMenu(sw, site, sites, { onPage = false, into = null } = {}) {
   if (me.admin || canOn(site, "discover")) menu.append(item("Rack …", () => openPlace(sw)));
   if (me.admin) menu.append(item("SNMP settings …", () => openSnmp(sw)));
   if (me.admin && sw.kind !== "router") menu.append(item("Enable or disable ports …", () => openPortAdmin(sw)), item("Restart PoE on ports …", () => openPoeCycle(sw)),
-    item("Fan mode …", () => openFan(sw)), item("Event log …", () => openEvents(sw)),
+    item("Fan mode …", () => openFan(sw)), item("Show mode …", () => openShow(`switches/${encodeURIComponent(sw.id)}`, sw.name)), item("Event log …", () => openEvents(sw)),
     item("Rediscover switch", () => rediscover(sw)), item("SNMP debug …", () => openSnmpDebug(sw)));
   if (sw.kind === "router" && me.admin) {
     const switches = [...new Map(sites.flatMap((s) => s.switches).map((x) => [x.id, x])).values()];
@@ -1160,14 +1165,25 @@ function switchMenu(sw, site, sites, { onPage = false, into = null } = {}) {
     })));
   } else if (!others.length) menu.append(el("p", {}, "No other site to move to."));
   showIn();
-  if (sw.added) menu.append(el("hr"), item(`Remove from ${site.name}`, () => removeFromSite(sw.host, site.name)));
+  if (sw.added) menu.append(el("hr"), item(`Remove from ${site.name}`, () => removeFromSite(sw.host, site.name)),
+    item("Delete switch …", () => deleteAdded(sw)));
   else if (removing.length) menu.append(el("hr"), ...removing);
   return menu;
 }
 
+// a switch added here: gone from the site and the list, until a search finds it again
+async function deleteAdded(sw) {
+  if (!window.confirm(`Delete ${sw.name}? Its data, history, SNMP settings, write actions and baseline choices are deleted with it. A search can find it again.`)) return;
+  try {
+    await api(`/api/discovered/${encodeURIComponent(sw.host)}`, { method: "DELETE" });
+    if (location.hash.startsWith("#/switch/")) backToSite();
+    else await render();
+  } catch (err) { window.alert(err.message); }
+}
+
 // a switch listed on the Settings page: kept out of the overview until restored (administrators)
 async function removeSwitch(sw) {
-  if (!window.confirm(`Remove ${sw.name} from the overview? It is not polled any more and its port data is deleted. The Settings page stays as it is; you can restore it at the bottom of the Sites page.`)) return;
+  if (!window.confirm(`Remove ${sw.name} from the overview? It is not polled any more. Its data, history, write actions and baseline choices are deleted: restoring starts over. The Settings page stays as it is; you can restore it at the bottom of the Sites page.`)) return;
   try {
     await api(`/api/switches/${encodeURIComponent(sw.id)}/remove`, { method: "POST" });
     if (location.hash.startsWith("#/switch/")) backToSite();
@@ -1360,7 +1376,11 @@ function siteMenu(site, sites, discovered, arrange) {
     menu.append(el("hr"));
     menu.append(item("Add tag …", () => openSiteTag(site, "add")));
     if (site.tags?.length) menu.append(item("Replace tag …", () => openSiteTag(site, "replace")), item("Remove tag …", () => openSiteTag(site, "remove")));
-    if (site.switches?.length) menu.append(item("SNMP access of the switches …", () => openSiteSnmp(site)));
+    if (site.switches?.length) {
+      menu.append(item("SNMP access of the switches …", () => openSiteSnmp(site)));
+      menu.append(item("Fan mode of the switches …", () => openSiteFan(site)));
+      menu.append(item("Show mode …", () => openShow(`sites/${encodeURIComponent(site.id)}`, site.name)));
+    }
     if (!site.parent) menu.append(item("New subsite …", () => newSite(site)));
     else menu.append(item("Make it a top-level site", () => putUnder(site, null)));
     const others = sites.filter((s) => !s.parent && s.id !== site.id && s.id !== site.parent);
@@ -1560,7 +1580,7 @@ $("#rename form").addEventListener("submit", async (ev) => {
 $("#rename-cancel").addEventListener("click", () => $("#rename").close());
 
 async function removeSite(site) {
-  if (!window.confirm(`Remove the site ${site.name} from the overview? Its switches from the Settings page are not polled any more and their port data is deleted. Switches added here go back to the discovered list, moved-in ones to their own site. You can restore the site at the bottom of this page.`)) return;
+  if (!window.confirm(`Remove the site ${site.name} from the overview? Its switches from the Settings page are not polled any more. Their data, history, write actions and baseline choices are deleted: restoring starts over. Switches added here go back to the discovered list, moved-in ones to their own site. You can restore the site at the bottom of this page.`)) return;
   try { await api(`/api/sites/${encodeURIComponent(site.id)}`, { method: "DELETE" }); await render(); }
   catch (err) { window.alert(err.message); }
 }
@@ -2291,8 +2311,22 @@ function poeLoad(switches) {
 }
 const POE_CLASS = ["up to 15.4 W", "up to 4 W", "up to 7 W", "up to 15.4 W", "up to 30 W"];     // IEEE 802.3af/at, power at the switch
 
+// what the app may do on the switch, per way in: a light, the reason on hover
+const ACCESS_TEXT = {
+  snmp: { rw: "SNMP: read and write", ro: "SNMP: read only", none: "SNMP: no access", off: "SNMP: write access not checked, the app does not write to this switch.", unknown: "SNMP: write access not checked yet. Press Refresh at the front panel." },
+  api: { ok: "API: sign-in works", none: "API: no access", unknown: "API: not checked yet. Press Refresh at the front panel; an API user has to be saved." },
+};
+function accessLight(way, found) {
+  if (!found) return null;
+  const light = el("span", { class: `led ${found.state}`, role: "img", tabindex: "0", "aria-label": ACCESS_TEXT[way][found.state],
+    title: ACCESS_TEXT[way][found.state] });
+  // translated here: with the switch's own words behind it the whole line matches no entry
+  if (found.why) light.title = `${(window.translated || String)(ACCESS_TEXT[way][found.state])} (${found.why})`;
+  return light;
+}
+
 // temperature, fans and power supplies, as the switch reports them
-function healthCard(h, poe, acks = {}, onAck = null, snmp = null, hw = null) {
+function healthCard(h, poe, acks = {}, onAck = null, snmp = null, hw = null, access = null) {
   const count = (list) => [...list.reduce((m, s) => m.set(s, (m.get(s) || 0) + 1), new Map())].map(([s, n]) => `${n} ${s}`).join(", ");
   const fact = (name, value, bad) => (value ? el("span", { class: bad ? "fact bad" : "fact" }, el("b", {}, `${name} `), value) : null);
   const open = h.problems.filter((p) => !acks[p]);
@@ -2303,14 +2337,17 @@ function healthCard(h, poe, acks = {}, onAck = null, snmp = null, hw = null) {
   return el("div", { class: open.length ? "card health failing" : "card health" },
     dot(open.length ? "bad" : "ok"),
     fact("Temperature", h.temp === null ? "" : `${h.temp} °C`, failed("Temperature")),
-    fact("Fans", h.fans.length ? `${count(h.fans.map((f) => f.state))}${rpm.length ? ` · ${[...new Set([Math.min(...rpm), Math.max(...rpm)])].join("–")} rpm` : ""}` : "", failed("Fan")),
+    // with the mode they are set to, where the switch has that setting
+    fact("Fans", h.fans.length ? `${count(h.fans.map((f) => f.state))}${h.fan_mode ? ` (${(window.translated || String)({ auto: "Automatic", off: "Off", quiet: "Quiet", cool: "Cool" }[h.fan_mode])})` : ""}${rpm.length ? ` · ${[...new Set([Math.min(...rpm), Math.max(...rpm)])].join("–")} rpm` : ""}` : "", failed("Fan")),
     fact("Power", count(h.psus), failed("Power")),
     fact("PoE", poe ? `${poe.used} of ${poe.total} W` : "", false),
     fact("CPU", h.cpu === undefined ? "" : `${h.cpu} %`, false),
     fact("Memory", h.mem === undefined ? "" : `${h.mem} %`, false),
     fact("Firmware", hw?.firmware || "", false),
     fact("Boot code", hw?.boot || "", false),
-    fact("SNMP", snmp ? `v${snmp}` : "", false),
+    // the light stands beside the version; the API has no version to show
+    snmp && el("span", { class: "fact" }, el("b", {}, "SNMP "), `v${snmp} `, accessLight("snmp", access?.snmp)),
+    access?.api && el("span", { class: "fact" }, el("b", {}, "API "), accessLight("api", access.api)),
     ...h.problems.map(problem));
 }
 // the SFP module of a port, if the switch reports on it
@@ -2454,6 +2491,9 @@ function renderSwitch(sites, sw, peek = null, shown = null) {
   }
   if (!d) { content.append(el("p", {}, "No data from this switch yet.")); return; }
   if (peek && !sw.preview && otherSites(sw, sw.site.id).length) content.append(el("p", {}, alsoMark(sw, sw.site.id)));
+  // stored data is shown at once: say clearly that it is from before while the switch is read
+  if (sw.refreshing) content.append(el("p", { class: "reading", role: "status" }, el("span", { class: "spin" }),
+    "Reading the switch now. What you see is from before."));
   if (d.kind === "router") {
     const at = !peek && !sw.preview && me.admin ? sites.sites.find((s) => s.id === sw.site.id) : null;
     const listed = at && [...at.switches, ...(at.routers || [])].find((s) => s.id === sw.id);
@@ -2467,8 +2507,9 @@ function renderSwitch(sites, sw, peek = null, shown = null) {
   const mayAck = !peek && !sw.preview && canOn(sites.sites.find((s) => s.id === sw.site.id), "switches");
   if (d.missing) content.append(el("p", { class: "alert" }, `The switch did not deliver: ${d.missing.join(", ")}. A restart of the switch may help.`));
   if (sw.older) content.append(el("p", { class: "older" }, "⚠ Older firmware or boot code than another switch of this series"));
+  if (sw.show) content.append(el("p", { class: "reading" }, `Show mode is on since ${age(sw.show.at)}, set by ${sw.show.by}.`));
   if (d.health || d.poe_budget || sw.snmp_version || d.hw?.firmware) content.append(healthCard(d.health || { temp: null, fans: [], psus: [], problems: [] }, d.poe_budget, sw.acked || {},
-    mayAck ? (problem, ack) => acknowledge(sw.id, problem, ack).then(render) : null, sw.snmp_version, d.hw));
+    mayAck ? (problem, ack) => acknowledge(sw.id, problem, ack).then(render) : null, sw.snmp_version, d.hw, sw.access));
 
   const names = d.vlans || {}, types = sw.vlan_types || {};
   const detail = el("div", { class: "detail" });
@@ -2544,7 +2585,7 @@ function renderSwitch(sites, sw, peek = null, shown = null) {
     if (c) address = address || c.ips.join(", ");
     const chassis = only && /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(only.chassis || "") ? only.chassis : "";
     const mac = c ? c.mac.replace(/(..)(?=.)/g, "$1:") : chassis;
-    const maker = (c && c.vendor) || (only && only.vendor) || "";
+    const maker = (c ? c.vendor : only && only.vendor) || "";      // of the MAC address shown, never of the other one
     const vlans = new Set([...p.untagged, ...p.tagged]).size;
     const trunk = p.neighbors.some((x) => x.switch_id) || p.tagged.length > 1 ? `Trunk · ${vlans} VLAN${vlans === 1 ? "" : "s"}` : "";
     const cell = (k, v, title) => el("div", { class: "row", title: title || v || "" }, el("span", {}, k), el("span", {}, v || ""));
@@ -2605,7 +2646,7 @@ function renderSwitch(sites, sw, peek = null, shown = null) {
           el("span", { class: how === "untagged" ? "how u" : "how", title: how }, how === "untagged" ? "U" : "T"));
       })));
   };
-  const up = uplinkPorts(d.ports), down = downlinkPorts(d, up);
+  const up = uplinkPorts(d.ports, d.rstp?.root), down = downlinkPorts(d, up);
   front = panel(d.model, d.ports.map((p) => ({ port: p.port, fiber: p.media === "fiber" || p.media === "combo", up: p.oper === "up",
     disabled: p.admin === "down", vid: p.untagged.length ? p.untagged[0] : null, tagged: p.tagged, locked: lockedKind(p),
     blocked: p.oper === "up" && p.stp === "blocked", uplink: up.has(p.port), downlink: down.has(p.port), ap: isAp(p), hint: portHint(p) })), { onSelect: select, poe: d.poe_budget });
@@ -4031,6 +4072,7 @@ async function follow(nav, id, sites, before) {
     const sw = await api(`/api/switches/${id}`).catch(() => null);
     if (nav !== navigation || !sw) return;
     if (sw.last_poll !== before) { renderSwitch(sites, { ...sw, refreshing: false }); return; }
+    if (i === 39) renderSwitch(sites, { ...sw, refreshing: false });      // given up: no notice that stays for ever
   }
 }
 
@@ -4328,6 +4370,14 @@ $("#news").addEventListener("click", async () => {
     if (n.older.length) parts.push(el("h2", { class: "news-version" }, "Earlier releases"),
       ...n.older.map((r) => el("details", {}, el("summary", {}, dated(r)), ...topics(r))));
     body.replaceChildren(...parts);
+  } catch (e) { body.replaceChildren(el("p", { class: "error" }, e.message)); }
+});
+$("#news-licences").addEventListener("click", async () => {
+  const body = $("#news-body");
+  try {
+    const found = await api("/api/licences");
+    body.replaceChildren(el("pre", { class: "licences", translate: "no" }, found.text));
+    body.scrollTop = 0;
   } catch (e) { body.replaceChildren(el("p", { class: "error" }, e.message)); }
 });
 for (const id of ["#news-close", "#news-close-top"]) $(id).addEventListener("click", () => $("#news-box").close());

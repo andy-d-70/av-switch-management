@@ -1,8 +1,8 @@
 """Taking sites and switches that come from config.yaml out of the overview, and back.
 
 The app cannot write config.yaml: what was removed is kept in the database. A removed
-switch is not polled and appears nowhere; its stored port data is dropped. Its SNMP
-settings stay usable for switches added with them. Administrators only.
+switch is not polled and appears nowhere; what was read from it and the access to it are dropped (forget.py).
+Its SNMP settings in config.yaml stay usable for switches added with them. Administrators only.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Any, Literal
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from . import inventory
+from . import forget, inventory
 from .config import AppCfg
 
 log = logging.getLogger("switch_overview.removal")
@@ -50,8 +50,11 @@ def register(app: FastAPI, state: dict[str, Any], cfg: AppCfg, require_user, sam
         return user
 
     async def drop(kind: str, ident: str, switch_ids: list[str]) -> None:
+        hosts = {i: cfg.switch(i).host for i in switch_ids if cfg.switch(i)}
         await asyncio.to_thread(state["store"].remove, kind, ident, switch_ids)
         for switch_id in switch_ids:
+            await asyncio.to_thread(forget.forget, state["store"], switch_id, hosts.get(switch_id, ""))
+            cfg.disabled.pop(switch_id, None)
             state["poller"].forget(switch_id)
         await reapply()
 
@@ -99,6 +102,7 @@ def register(app: FastAPI, state: dict[str, Any], cfg: AppCfg, require_user, sam
             # config.yaml wins: an address added again in the meantime leaves its added site
             for sw in [s for s in cfg.all_switches() if s.snmp_from and s.host in hosts]:
                 await asyncio.to_thread(store.discovered_unplace, sw.host, sw.id)
+                await asyncio.to_thread(forget.forget, store, sw.id, sw.host)
                 state["poller"].forget(sw.id)
             await asyncio.to_thread(store.restore, body.kind, body.id)
             await reapply()

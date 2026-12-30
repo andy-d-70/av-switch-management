@@ -488,6 +488,9 @@ th .sort { border:0; background:none; padding:0; font:inherit; color:inherit; te
 .tile .t4 { display:flex; gap:8px; justify-content:space-between; font-size:12px; }
 .tile .t4 .also { margin-left:auto; }
 .card.health { display:flex; flex-wrap:wrap; align-items:center; gap:6px 22px; padding:12px 24px; font-size:13px; }
+.licences { white-space:pre-wrap; font:inherit; font-size:13px; }
+.led { display:inline-block; width:11px; height:11px; border-radius:50%; vertical-align:-1px; background:#c5cad1; cursor:help; }
+.led.rw { background:var(--ok); } .led.ro, .led.ok { background:#e5a000; } .led.none { background:var(--bad); }
 .card.health.failing { border-color:var(--bad); border-left-width:5px; }
 .card.health .fact.bad, .card.health .problem { color:var(--bad); font-weight:700; }
 .detail .row.bad span:last-child { color:#ff8a8a; font-weight:700; }
@@ -1091,6 +1094,7 @@ html.working::after { content:""; position:fixed; top:0; left:0; width:100%; hei
 .mt8 { margin-top:8px; }
 @media (max-width:700px) { .stats.columns { flex-wrap:wrap; } .stats.columns .col-away { white-space:nowrap; } }
 .older { color:#b26a00; font-size:13px; white-space:nowrap; }
+.reading { color:#b26a00; font-weight:600; } .reading .spin { margin:0 8px 0 0; }
 @media (min-width:701px) { .site-row .site-lead { display:inline-flex; align-items:center; gap:16px; min-width:220px; } }
 dialog.dialog.sheet { width:min(640px, calc(100vw - 16px)); overflow:auto; padding-bottom:0; scroll-padding-bottom:70px; }
 .tile .older.mark { font-weight:700; font-size:16px; margin-left:6px; }

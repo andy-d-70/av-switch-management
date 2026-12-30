@@ -30,7 +30,7 @@ from . import __version__
 from . import auth as authmod
 from . import backup as backupmod
 from .status import OF_SWITCHES
-from . import access, admin, apivlans, assets, baseline, clients, comments, config, dbcheck, demo, devicetypes, dns as dnslib, features, find, freeze, igmp, intercom, inventory, journal, mapviews, measure, racks, siterefresh, mail, makers, neighbors, netaccess, netbox, news, otpweb, patching, portable, portadmin, portlimits, portops, preview, removal, roles, routing, scan, settingsweb, simulate, sizes, snmp, snmpown, snmpprofiles, stpadvice, stpfix, subsites, sso as ssomod, versions, status, syslogin, syslogout, tags, topology, traps, update, vlanmove, vlanrules, vlans, wizard, writes, winport
+from . import access, admin, apivlans, assets, baseline, clients, comments, config, dbcheck, demo, devicetypes, dns as dnslib, features, find, forget as forgetting, freeze, igmp, intercom, inventory, journal, mapviews, measure, racks, siterefresh, mail, makers, neighbors, netaccess, netbox, news, otpweb, patching, portable, portadmin, portlimits, portops, preview, reach, removal, roles, routing, scan, settingsweb, showmode, simulate, sizes, snmp, snmpown, snmpprofiles, stpadvice, stpfix, subsites, sso as ssomod, versions, status, syslogin, syslogout, tags, topology, traps, update, vlanmove, vlanrules, vlans, wizard, writes, winport
 from .worker import Worker
 from .models import is_router, is_switch
 from .poller import Poller
@@ -917,6 +917,14 @@ def create_app(cfg: config.AppCfg, poll_fn=None, identify_fn=None, dns=None, rel
         return {"version": __version__, "unreleased": ahead[0] if ahead else None, "running": running[0] if running else (found[0] if found else None),
                 "older": [r for r in found if r not in running][: 10]}
 
+    @app.get("/api/licences")
+    async def licences(user=Depends(require_user)):
+        """docs/LICENCES.md as it is; the page shows it as text."""
+        try:
+            return {"text": await asyncio.to_thread((news.FILE.parent / "LICENCES.md").read_text, "utf-8")}
+        except OSError:
+            raise HTTPException(404, "the list of licences is missing")
+
     @app.post("/api/session", dependencies=[Depends(same_origin)])
     async def session_active(_user=Depends(require_user)):
         return {"ok": True}
@@ -932,6 +940,8 @@ def create_app(cfg: config.AppCfg, poll_fn=None, identify_fn=None, dns=None, rel
     @app.post("/api/me/language", dependencies=[Depends(same_origin)])
     async def set_language(body: Language, user=Depends(require_user)):
         await asyncio.to_thread(state["store"].settings_set, {language_key(user): body.language})
+        if winport.portable:                                   # one setting for the pages and the icon's menu
+            await asyncio.to_thread(winport.choose_language, body.language)
         return {"ok": True}
 
     @app.get("/api/me")
@@ -951,7 +961,7 @@ def create_app(cfg: config.AppCfg, poll_fn=None, identify_fn=None, dns=None, rel
                 "can_discover": (roles.may(user, "discover") or listed(user, cfg.discovery_users))
                                 and bool(cfg.discovery_networks),
                 "client_ip": client_ip(request), "frozen": state.get("frozen"), "simulated_by": user.get("simulated_by"), "features": user["features"],
-                "language": (await asyncio.to_thread(state["store"].settings_get)).get(language_key(user)),
+                "language": winport.language() if winport.portable else (await asyncio.to_thread(state["store"].settings_get)).get(language_key(user)),
                 "freeze_with": await freeze.method(state["auth"], user) if user["admin"] else None}
 
     def imported(site: str) -> dict[int, tuple[str, str]]:
@@ -974,7 +984,8 @@ def create_app(cfg: config.AppCfg, poll_fn=None, identify_fn=None, dns=None, rel
     async def login_page():
         stored = await asyncio.to_thread(state["store"].settings_get)
         provider = state["auth"].cfg.oidc
-        return {**{key: login_text(stored, key) for key in LOGIN_DEFAULTS},
+        return {**({"language": winport.language()} if winport.portable else {}),
+                **{key: login_text(stored, key) for key in LOGIN_DEFAULTS},
                 "sso": provider.button if provider else "",
                 "reset": mail.load(stored.get("mail"))["method"] != "off"}
 
@@ -1160,6 +1171,8 @@ def create_app(cfg: config.AppCfg, poll_fn=None, identify_fn=None, dns=None, rel
                 "disabled": cfg.disabled.get(sw.id),
                 "older": sw.id in versions.older(await state["store"].astatus_all()),
                 "snmp_version": sw.snmp.version if user["admin"] and sw.kind == "switch" else None,
+                "access": state["access_shown"](sw, row) if user["admin"] and sw.kind == "switch" else None,
+                "show": await state["show_of"](sw) if user["admin"] and sw.kind == "switch" else None,
                 "changes": changes,
                 "acked": (await asyncio.to_thread(state["store"].acks_all)).get(sw.id, {})}
 
@@ -1363,7 +1376,8 @@ def create_app(cfg: config.AppCfg, poll_fn=None, identify_fn=None, dns=None, rel
         if not config._valid_host(wanted):
             raise HTTPException(422, "not an IP address or host name")
         template = inventory.template(cfg, body.snmp_from)
-        if not template or (body.snmp_from != inventory.DEFAULTS
+        # "Same as <switch>" only for a switch this user sees; the default and the profiles are offered to everyone here
+        if not template or (body.snmp_from != inventory.DEFAULTS and not body.snmp_from.startswith(inventory.PROFILE)
                             and not access.view(cfg, user).switch(body.snmp_from)):
             raise HTTPException(422, "unknown SNMP settings")
         addresses = [wanted] if _is_ip(wanted) else await dns.resolve(wanted)
@@ -1426,11 +1440,17 @@ def create_app(cfg: config.AppCfg, poll_fn=None, identify_fn=None, dns=None, rel
             store = state["store"]
             if not cfg.site(site_id):
                 await asyncio.to_thread(store.site_forget_grants, site_id)
+            await drop_settings(switch_id, host)             # nothing of an earlier switch of this name comes back
             await asyncio.to_thread(store.discovered_place, host, switch_id, body.name, site_id, site_name)
             state["poller"].forget(switch_id)
             await reapply()
             log.warning("user %s added switch %s (%s) to site %s", user["username"], switch_id, host, site_id)
         return {"switch_id": switch_id, "site_id": site_id}
+
+    async def drop_settings(switch_id: str, host: str) -> None:
+        await asyncio.to_thread(forgetting.forget, state["store"], switch_id, host)
+        cfg.disabled.pop(switch_id, None)
+        state["access_forget"](switch_id)
 
     @app.post("/api/discovered/{host}/move", dependencies=[Depends(same_origin)])
     async def move(host: str, body: Move, user=Depends(discoverer)):
@@ -1472,6 +1492,8 @@ def create_app(cfg: config.AppCfg, poll_fn=None, identify_fn=None, dns=None, rel
             current = next((s for s in cfg.all_switches() if s.host == host and s.snmp_from), None)
             switch_id = current.id if current else row["switch_id"]
             await asyncio.to_thread(store.discovered_unplace, host, switch_id)
+            if current or not cfg.switch(switch_id):         # not the one config.yaml now has under this name
+                await drop_settings(switch_id, host)
             state["poller"].forget(switch_id)
             await reapply()
             log.warning("user %s removed switch %s from its site", user["username"], switch_id)
@@ -1484,8 +1506,10 @@ def create_app(cfg: config.AppCfg, poll_fn=None, identify_fn=None, dns=None, rel
             store = state["store"]
             current = next((s for s in cfg.all_switches() if s.host == host and s.snmp_from), None)
             await asyncio.to_thread(store.discovered_delete, host, current.id if current else None)
-            if current:
-                state["poller"].forget(current.id)
+            switch_id = current.id if current else row["switch_id"]
+            if switch_id and (current or not cfg.switch(switch_id)):  # not one config.yaml has under this name
+                await drop_settings(switch_id, host)
+                state["poller"].forget(switch_id)
             await reapply()
             log.warning("user %s removed discovered entry %s%s", user["username"], host,
                         " and its added switch" if row["site_id"] else "")
@@ -1522,10 +1546,12 @@ def create_app(cfg: config.AppCfg, poll_fn=None, identify_fn=None, dns=None, rel
                 return {"ok": True}
             if len(cfg.within(site_id)) > 1 and not user["admin"]:
                 raise HTTPException(403, "only administrators delete a site that has subsites")
-            ids = [sw.id for sw in site.switches if sw.snmp_from]   # config ones keep their data
+            gone = [(sw.id, sw.host) for sw in site.switches if sw.snmp_from]
+            ids = [i for i, _host in gone]                          # config ones keep their data
             store = state["store"]
             await asyncio.to_thread(store.site_delete, site_id, ids)
-            for switch_id in ids:
+            for switch_id, host in gone:
+                await drop_settings(switch_id, host)
                 state["poller"].forget(switch_id)
             await reapply()
             log.warning("user %s deleted site %s (%d switches back to the list)", user["username"], site_id, len(ids))
@@ -1732,11 +1758,13 @@ def create_app(cfg: config.AppCfg, poll_fn=None, identify_fn=None, dns=None, rel
     snmpown.register(app, state, cfg, administrator, same_origin, inventory_lock, reapply)
     snmpprofiles.register(app, state, cfg, administrator, same_origin)
     apivlans.register(app, state, cfg, administrator, same_origin)
+    reach.register(state, cfg)
     vlanmove.register(app, state, cfg, administrator, same_origin)
     if winport.portable:
         portable.register(app, state, cfg, administrator, same_origin)
     portadmin.register(app, state, cfg, administrator, same_origin)
     portops.register(app, state, cfg, administrator, same_origin)
+    showmode.register(app, state, cfg, administrator, same_origin)
 
     @app.exception_handler(404)
     async def not_found(request: Request, exc):

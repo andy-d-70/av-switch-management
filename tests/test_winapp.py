@@ -65,3 +65,13 @@ class WinAppTest(unittest.TestCase):
             self.assertRaises(OSError, winport.try_lock, two)
             winport.unlock(one)
             winport.try_lock(two)
+
+
+class LanguageChoiceTest(unittest.TestCase):
+    def test_the_file_wins_over_windows(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(winport, "language_file", Path(tmp) / "language"):
+            self.assertEqual(winport.language(), "en")
+            winport.choose_language("de")
+            self.assertEqual(winport.language(), "de")
+            winport.choose_language("xx")
+            self.assertEqual(winport.language(), "de")

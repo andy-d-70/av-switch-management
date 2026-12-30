@@ -2,10 +2,32 @@
 
 Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 
-## Unreleased
+## 0.3.2-beta (2026-12-30)
 
++ Windows: language English or German, at first that of Windows; chosen in the icon's menu or on the pages
++ The status line of a switch shows the fan mode
++ Fan mode for all switches of a site; the modes offered depend on the model and can be assigned per model
++ Fan mode Off, after a confirmation
++ List of all licences used, in the program under What's new
++ Windows: Info in the tray menu shows the version and the project page
++ Windows: a progress window while installing or updating
++ Windows: starting another version offers to stop the running one
++ Light for SNMP access on the switch page: read and write, read only, no access
++ Delete a switch that was added here (menu of the switch)
++ Windows app: vendor names of MAC addresses, from the same list the Linux server uses
++ Opening a switch: a clear notice while it is read, that the view shown is from before
++ Show mode for a switch or a site: LEDs dark and fans quiet, off gives back what was there before (tried on one switch)
 + Baseline page: apply chosen settings to all switches of a site, with a preview, one switch at a time
+- A fan that stands still was shown as "normal (code 10)": it now says "stopped"
+- Fan mode offered "Automatic" on models that do not have it
+- A deleted switch added again got its old settings back: SNMP, write actions, baseline
+- No uplink arrow on a switch that is the spanning tree root
+- Adding a switch by address with an SNMP profile was refused as "unknown SNMP settings"
+- A port's neighbour could show the vendor of its other MAC address, as "private (random) address"
+- "Test with switch" offered switches that are disabled
 - Windows app: warned at every start that the config file is world-readable
+~ Removing a switch or site also deletes its history, write actions and baseline choices; restoring starts over
+~ Opening a switch reads it again if its data is older than 10 seconds (was 60); installations keep their setting
 ~ Windows build: takes only the pinned packages, checked by their SHA-256
 ~ A baseline correction counts as failed when the switch no longer answers or a written setting cannot be read back
 

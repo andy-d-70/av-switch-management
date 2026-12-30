@@ -1487,6 +1487,15 @@ class Store:
                              "site_name=? WHERE host=?",
                              (switch_id, switch_name, site_id, site_name, host))
 
+    def switch_forget(self, switch_id: str) -> None:
+        """The rows of a deleted switch (forget.py)."""
+        with self._transaction():
+            for table in ("switch_snmp", "switch_state", "clients", "acks", "changes", "switch_also", "disabled",
+                          "events", "uplink_ports", "trap_engines", "port_marks"):
+                self._db.execute(f"DELETE FROM {table} WHERE switch_id=?", (switch_id,))
+            self._db.execute("DELETE FROM uplink_alerts WHERE scope='switch' AND ident=?", (switch_id,))
+            self._db.execute("DELETE FROM declared_links WHERE switch_id=? OR router_id=?", (switch_id, switch_id))
+
     def discovered_delete(self, host: str, switch_id: str | None) -> None:
         """Forgets the entry and, for a switch that was added, its stored port data."""
         with self._lock:
@@ -2040,6 +2049,15 @@ class Store:
             self._db.execute("UPDATE switch_state SET snapshot=?, summary=? WHERE switch_id=?",
                              (json.dumps(snapshot, separators=(",", ":")),
                               json.dumps(summarize(snapshot), separators=(",", ":")), switch_id))
+
+    def fan_mode_patch(self, switch_id: str, mode: str) -> None:
+        with self._transaction():
+            row = self._db.execute("SELECT snapshot FROM switch_state WHERE switch_id=?", (switch_id,)).fetchone()
+            snapshot = json.loads(row[0]) if row and row[0] else {}
+            if snapshot.get("health"):
+                snapshot["health"]["fan_mode"] = mode
+                self._db.execute("UPDATE switch_state SET snapshot=? WHERE switch_id=?",
+                                 (json.dumps(snapshot, separators=(",", ":")), switch_id))
 
     def tag_site(self, site_id: str, add: tuple[str, str] | None, remove: str | None) -> bool:
         """Put a tag (name, colour; an existing name keeps its colour) on one site and/or take one off. True: changed."""

@@ -7,10 +7,12 @@ the official embeddable Python from python.org, the Windows wheels of requiremen
 Nothing copyleft or unclear may be shipped: tools/notices.py collects the notices and checks the finished zip.
 """
 import hashlib
+import io
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 import zipfile
@@ -31,13 +33,26 @@ WHEELS_LOCK = ROOT / "tools" / "wheels.lock"
 # libraries (liblzma, mpdec, expat) Python's licence file does not name. decimal falls back to pure Python.
 UNUSED = ("_lzma.pyd", "_decimal.pyd", "pyexpat.pyd", "_elementtree.pyd")
 
+# The vendor names of MAC addresses: the same list the Linux server has from its distribution (Debian 13, ieee-data),
+# so that both show the same. The package is pinned in notices.lock.
+VENDORS = "http://deb.debian.org/debian/pool/main/i/ieee-data/ieee-data_20240722_all.deb"
+VENDORS_NOTICE = """
+====================================================================================================
+IEEE OUI public listing (app/oui.txt), from Debian's package ieee-data 20240722
+Source: {}
+
+Debian's copyright file of that package says about the list: "Public Domain. IEEE does not assert any copyright in the
+OUI Public Listing or attempt to restrict distribution of the listing in any way."
+"""
+
 README = """AV Switch Management System - portable Windows app (beta)
 
 1. Unzip into a folder only you can use (not a cloud-synced one).
 2. Double-click AVSwitch.exe. It offers to install or update in %LOCALAPPDATA%\\AVSwitch (start menu: AV Switch);
-   "No" runs it from the unzipped folder. The first start asks for the password of the user "admin".
+   "No" runs it from the unzipped folder. A window shows how far the installation is. If another
+   version is running from another folder, it offers to stop that one. The first start asks for the password of the user "admin".
 3. The browser opens http://127.0.0.1:8443/ . The app runs without a window: its icon is next to the clock
-   (right click: Open, Start/Stop, Restart, Quit). Pin AVSwitch.exe to the taskbar if you like.
+   (right click: Open, Start/Stop, Restart, Info, Quit). Pin AVSwitch.exe to the taskbar if you like.
    Logs: data\\logs\\
 
 Admin > Backup and import: export the setup to one file and import it into the next installation, or back up
@@ -46,7 +61,7 @@ to a folder. Server features (users, mail, syslog and trap receivers, updates) a
 Everything it keeps is in the folder data\\. To update, unzip the new version anywhere, start its AVSwitch.exe and answer "Yes": the program is replaced, data\\
 is kept. To remove it, quit it and delete %LOCALAPPDATA%\\AVSwitch (with the credentials) and the start menu entry.
 The data folder holds switch credentials: BitLocker is recommended (optional).
-Vendor names need the IEEE list as data\\oui.txt.
+Vendor names come from the IEEE list app\\oui.txt; a newer one can be put at data\\oui.txt.
 
 Licences: app\\LICENSE (the program), app\\THIRD-PARTY-NOTICES.txt, python\\LICENSE.txt and each package's own.
 The .exe, .dll and .pyd files contain Microsoft Distributable Code. By using this package you agree, and you require the
@@ -71,12 +86,24 @@ def check_wheels(wheels: list[Path], lock: Path, write: bool = False) -> None:
                          + "\n  ".join(wrong))
 
 
+def vendor_list(deb: bytes) -> bytes:
+    """oui.txt out of a .deb: an "ar" archive with the files in data.tar.xz."""
+    at = 8                                                  # after "!<arch>\n"
+    while at + 60 <= len(deb):
+        name, size = deb[at:at + 16].decode().strip().rstrip("/"), int(deb[at + 48:at + 58])
+        if name.startswith("data.tar"):
+            with tarfile.open(fileobj=io.BytesIO(deb[at + 60:at + 60 + size])) as tar:
+                return tar.extractfile("./usr/share/ieee-data/oui.txt").read()
+        at += 60 + size + size % 2
+    raise ValueError("no files in the package")
+
+
 def launcher() -> bytes:
     """AVSwitch.exe, built with the local Go (standard library only) from tools/winlauncher."""
     sys.path.insert(0, str(ROOT / "tools" / "winlauncher"))
     import icon
     with tempfile.TemporaryDirectory() as tmp:
-        for name in ("main.go", "install.go", "go.mod"):
+        for name in ("main.go", "progress.go", "install.go", "lang.go", "go.mod"):
             shutil.copy(ROOT / "tools" / "winlauncher" / name, tmp)
         Path(tmp, "icon_windows_amd64.syso").write_bytes(icon.syso())
         subprocess.run(["go", "build", "-trimpath", "-ldflags=-H=windowsgui -s -w", "-o", "AVSwitch.exe", "."], cwd=tmp,
@@ -121,12 +148,18 @@ def main() -> int:
     target = OUT / f"{name}.zip"
     try:                                        # before any file is written
         third_party = notices.notices(sorted(wheels.glob("*.whl")), cache / "licences", PYTHON, "--lock" in sys.argv)
+        vendors = vendor_list(notices.fetch(VENDORS, cache / "licences", "--lock" in sys.argv))
+        third_party += VENDORS_NOTICE.format(VENDORS)
     except notices.Unclear as exc:
         sys.exit(f"not built, the licences are not clear:\n{exc}")
     part = target.with_suffix(".part")          # the zip gets its name only when it is complete and has passed the check
     with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as out:
+        stamp = hashlib.sha256()                # of the program's own files: two builds of one version differ by it
+
         def put(path: str, data: bytes | str) -> None:
             out.writestr(f"AVSwitch/{path}", data)
+            if path.startswith("app/") or path == "AVSwitch.exe":
+                stamp.update(path.encode() + b"\0" + hashlib.sha256(data.encode() if isinstance(data, str) else data).digest())
 
         tag = "python" + "".join(PYTHON.split(".")[:2])
         with zipfile.ZipFile(embed) as z:
@@ -138,13 +171,15 @@ def main() -> int:
             with zipfile.ZipFile(wheel) as z:
                 for n in z.namelist():
                     put(f"python/Lib/site-packages/{n}", z.read(n))
-        files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "switch_overview", "docs/WHATS-NEW.md",
+        files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "switch_overview", "docs/WHATS-NEW.md", "docs/LICENCES.md",
                                 "LICENSE"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
         for f in files:
             put(f"app/{f}", (ROOT / f).read_bytes())
+        put("app/oui.txt", vendors)
         put("AVSwitch.exe", launcher())
         put("app/LICENSE-GO.txt", go_license())      # in app/, so that it is installed too
         put("app/THIRD-PARTY-NOTICES.txt", third_party)
+        put("app/BUILD", f"{__version__} {stamp.hexdigest()[:12]}\n")
         put("README.txt", README.replace("\n", "\r\n"))
     try:
         notices.check(part)

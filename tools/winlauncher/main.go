@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,13 +20,17 @@ import (
 )
 
 const (
-	title = "AV Switch Management System"
+	title   = "AV Switch Management System"
+	project = "https://github.com/andy-d-70/av-switch-management"
 
 	wmDestroy, wmCommand, wmEndSession  = 0x0002, 0x0111, 0x0016
 	wmLButtonUp, wmRButtonUp, wmTray    = 0x0202, 0x0205, 0x8001
 	nimAdd, nimModify, nimDelete        = 0, 1, 2
 	mfString, mfGrayed, mfSeparator     = 0x0000, 0x0001, 0x0800
 	idOpen, idToggle, idRestart, idQuit = 1, 2, 3, 4
+	idInfo                              = 5
+	idEnglish, idGerman                 = 6 + 100, 7 + 100
+	mfChecked, mfPopup                  = 0x0008, 0x0010
 	idYes, idNo                         = 6, 7
 	createNewConsole, createNoWindow    = 0x00000010, 0x08000000
 )
@@ -91,6 +96,10 @@ var (
 	findWindow    = user32.NewProc("FindWindowW")
 	postMessage   = user32.NewProc("PostMessageW")
 	moduleHandle  = kernel32.NewProc("GetModuleHandleW")
+	windowProcess = user32.NewProc("GetWindowThreadProcessId")
+	openProcess   = kernel32.NewProc("OpenProcess")
+	closeHandle   = kernel32.NewProc("CloseHandle")
+	imageName     = kernel32.NewProc("QueryFullProcessImageNameW")
 
 	home            string
 	icon            notifyIcon
@@ -117,6 +126,23 @@ func url() string {
 
 func open() { shellExecute.Call(0, ptr("open"), ptr(url()), 0, 0, 1) }
 
+// info shows which version this is and where it comes from, and offers to open that page.
+func info() {
+	version := buildOf(home) // "version hash of the program's files"
+	if number, hash, found := strings.Cut(version, " "); found {
+		version = number + " (build " + hash + ")"
+	}
+	state := tr("stopped")
+	if running() {
+		state = tr("running at") + " " + url()
+	}
+	message := title + "\n" + tr("Version") + " " + version + "\n" + tr("Server") + " " + state + "\n\n" + tr("Licences") + ": app\\THIRD-PARTY-NOTICES.txt\n" + project +
+		"\n\n" + tr("Open the project page?")
+	if answer, _, _ := messageBox.Call(0, ptr(message), ptr(title), 0x10144); answer == idYes { // yes, no (preset); information
+		shellExecute.Call(0, ptr("open"), ptr(project), 0, 0, 1)
+	}
+}
+
 func fail(s string) { messageBox.Call(0, ptr(s), ptr(title), 0x10) }
 
 // offerInstall asks, at the first start of a folder that has no data yet, whether to install or update in the user's
@@ -133,12 +159,12 @@ func offerInstall() bool {
 	if _, err := os.Stat(filepath.Join(home, "data")); err == nil {
 		return false // already used from this folder
 	}
-	verb := "Install"
+	verb, lower := tr("Install"), tr("install")
 	if _, err := os.Stat(filepath.Join(target, "app")); err == nil {
-		verb = "Update the installation"
+		verb, lower = tr("Update the installation"), tr("update the installation")
 	}
-	question := verb + " in\n" + target + " ?\n\nYes: " + strings.ToLower(verb[:1]) + verb[1:] + " there and start it. Settings and data there are kept." +
-		"\nNo: run from this folder, without installing."
+	question := verb + " " + tr("in") + "\n" + target + " ?\n\n" + tr("Yes") + ": " + lower + " " + tr("there and start it. Settings and data there are kept.") +
+		"\n" + tr("No") + ": " + tr("run from this folder, without installing.")
 	switch answer, _, _ := messageBox.Call(0, ptr(question), ptr(title), 0x10023); answer { // yes, no, cancel; question mark; in front
 	case idNo:
 		return false
@@ -146,27 +172,113 @@ func offerInstall() bool {
 	default:
 		return true
 	}
-	quitRunning()
-	if _, err := os.Stat(filepath.Join(target, "python", "python.exe")); err == nil {
-		old := home
-		home = target
-		python("python.exe", createNoWindow, "--stop").Run() // a server whose icon is gone
-		home = old
-	}
-	var err error
-	for try := 0; try < 10; try++ { // Windows lets go of the files a moment after a program ends
-		if err = install(home, target); err == nil {
-			break
+	var installErr, startErr error
+	withProgress(func(say func(string), percent func(int)) {
+		say(tr("Stopping the running version …"))
+		quitRunning()
+		if _, err := os.Stat(filepath.Join(target, "python", "python.exe")); err == nil {
+			old := home
+			home = target
+			python("python.exe", createNoWindow, "--stop").Run() // a server whose icon is gone
+			home = old
 		}
-		time.Sleep(time.Second)
+		percent(5)
+		for try := 0; try < 10; try++ { // Windows lets go of the files a moment after a program ends
+			say(tr("Copying the program …"))
+			installErr = install(home, target, func(done, total int64) {
+				if total > 0 {
+					percent(5 + int(80*done/total))
+				}
+				if done >= total {
+					say(tr("Replacing the old version …"))
+				}
+			})
+			if installErr == nil {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		if installErr != nil {
+			return
+		}
+		percent(90)
+		say(tr("Creating the start menu entry …"))
+		shortcut(filepath.Join(target, "AVSwitch.exe"))
+		percent(93)
+		say(tr("Starting …"))
+		if startErr = exec.Command(filepath.Join(target, "AVSwitch.exe")).Start(); startErr == nil {
+			waitUntilUp(target, percent)
+		}
+		percent(100)
+	})
+	if installErr != nil {
+		fail(tr("Not installed, nothing was changed:") + "\n" + installErr.Error() + "\n\n" + tr("Close the running app and try again."))
+	} else if startErr != nil {
+		fail(tr("Installed, but not started:") + "\n" + startErr.Error())
 	}
-	if err != nil {
-		fail("Not installed, nothing was changed:\n" + err.Error() + "\n\nClose the running app and try again.")
-		return true
+	return true
+}
+
+// waitUntilUp waits, a minute at most, until the started app answers. Not at a first installation: there the password
+// window comes first.
+func waitUntilUp(folder string, percent func(int)) {
+	if _, err := os.Stat(filepath.Join(folder, "data", "htpasswd")); err != nil {
+		return
 	}
-	shortcut(filepath.Join(target, "AVSwitch.exe"))
-	if err := exec.Command(filepath.Join(target, "AVSwitch.exe")).Start(); err != nil {
-		fail("Installed, but not started:\n" + err.Error())
+	old := home
+	home = folder
+	address := strings.Trim(strings.TrimPrefix(url(), "http://"), "/")
+	home = old
+	for try := 0; try < 120; try++ {
+		if conn, err := net.DialTimeout("tcp", address, 200*time.Millisecond); err == nil {
+			conn.Close()
+			return
+		}
+		percent(93 + min(6, try/5))
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// exeOf is the program a window belongs to.
+func exeOf(wnd uintptr) string {
+	var pid uint32
+	windowProcess.Call(wnd, uintptr(unsafe.Pointer(&pid)))
+	process, _, _ := openProcess.Call(0x1000, 0, uintptr(pid)) // may only ask what it is
+	if process == 0 {
+		return ""
+	}
+	defer closeHandle.Call(process)
+	path := make([]uint16, 1024)
+	length := uint32(len(path))
+	if ok, _, _ := imageName.Call(process, 0, uintptr(unsafe.Pointer(&path[0])), uintptr(unsafe.Pointer(&length))); ok == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(path[:length])
+}
+
+// replaceOther offers to stop a different version that runs from another folder. true: it is stopped, go on here.
+func replaceOther() bool {
+	wnd, _, _ := findWindow.Call(ptr("AVSwitchLauncher"), 0)
+	if wnd == 0 {
+		return false
+	}
+	path := exeOf(wnd)
+	if path == "" || strings.EqualFold(filepath.Dir(path), home) {
+		return false
+	}
+	mine := buildOf(home)
+	if mine == "" || mine == buildOf(filepath.Dir(path)) {
+		return false
+	}
+	question := tr("Another version of the app is running, from") + "\n" + filepath.Dir(path) + "\n\n" + tr("Stop it and start this one?") + "\n" +
+		tr("This one uses the data in its own folder:") + "\n" + filepath.Join(home, "data")
+	if answer, _, _ := messageBox.Call(0, ptr(question), ptr(title), 0x10024); answer != idYes { // yes, no
+		return false
+	}
+	quitRunning()
+	if wnd, _, _ := findWindow.Call(ptr("AVSwitchLauncher"), 0); wnd != 0 {
+		fail(tr("The running version did not stop. Quit it with its icon next to the clock."))
+		return false
 	}
 	return true
 }
@@ -209,9 +321,9 @@ func python(exe string, flags uint32, args ...string) *exec.Cmd {
 func running() bool { stateMu.Lock(); defer stateMu.Unlock(); return server != nil }
 
 func show(action uintptr) {
-	state := "stopped"
+	state := tr("stopped")
 	if running() {
-		state = "running"
+		state = tr("running")
 	}
 	stateMu.Lock()
 	defer stateMu.Unlock()
@@ -233,7 +345,7 @@ func start(browser bool) {
 	}
 	cmd := python("pythonw.exe", 0, args...)
 	if err := cmd.Start(); err != nil {
-		fail("The app could not be started:\n" + err.Error())
+		fail(tr("The app could not be started:") + "\n" + err.Error())
 		return
 	}
 	finished := make(chan struct{})
@@ -281,19 +393,29 @@ func act(f func()) {
 func menu(wnd uintptr) {
 	m, _, _ := createMenu.Call()
 	up := running()
-	toggle, restart := "Start", uintptr(mfGrayed)
+	toggle, restart := tr("Start"), uintptr(mfGrayed)
 	if up {
-		toggle, restart = "Stop", mfString
+		toggle, restart = tr("Stop"), mfString
 	}
 	openFlags := uintptr(mfGrayed)
 	if up {
 		openFlags = mfString
 	}
-	appendMenu.Call(m, openFlags, idOpen, ptr("Open"))
+	appendMenu.Call(m, openFlags, idOpen, ptr(tr("Open")))
 	appendMenu.Call(m, mfString, idToggle, ptr(toggle))
-	appendMenu.Call(m, restart, idRestart, ptr("Restart"))
+	appendMenu.Call(m, restart, idRestart, ptr(tr("Restart")))
 	appendMenu.Call(m, mfSeparator, 0, 0)
-	appendMenu.Call(m, mfString, idQuit, ptr("Quit"))
+	languages, _, _ := createMenu.Call() // the names of languages are not translated
+	for i, l := range []struct{ code, name string }{{"en", "English"}, {"de", "Deutsch"}} {
+		flags := uintptr(mfString)
+		if language(home) == l.code {
+			flags |= mfChecked
+		}
+		appendMenu.Call(languages, flags, uintptr(idEnglish+i), ptr(l.name))
+	}
+	appendMenu.Call(m, mfPopup, languages, ptr(tr("Language")))
+	appendMenu.Call(m, mfString, idInfo, ptr(tr("Info")))
+	appendMenu.Call(m, mfString, idQuit, ptr(tr("Quit")))
 	var at struct{ x, y int32 }
 	cursorPos.Call(uintptr(unsafe.Pointer(&at)))
 	setForeground.Call(wnd) // else the menu does not close on a click elsewhere
@@ -323,6 +445,11 @@ func proc(wnd, msg, wParam, lParam uintptr) uintptr {
 			}
 		case idRestart:
 			act(func() { stop(); start(false) })
+		case idEnglish, idGerman:
+			chooseLanguage(home, map[uintptr]string{idEnglish: "en", idGerman: "de"}[wParam&0xffff])
+			show(nimModify)
+		case idInfo:
+			go info()
 		case idQuit:
 			act(func() {
 				stop()
@@ -358,7 +485,7 @@ func main() {
 	}
 	// a second start (the icon pinned to the taskbar) only shows the app
 	_, _, busy := createMutex.Call(0, 0, ptr(`Local\AVSwitchLauncher`))
-	if busy == syscall.ERROR_ALREADY_EXISTS {
+	if busy == syscall.ERROR_ALREADY_EXISTS && !replaceOther() {
 		open()
 		return
 	}
@@ -379,7 +506,7 @@ func main() {
 	// a hidden top-level window: it gets the taskbar and sign-out messages
 	wnd, _, _ := createWindow.Call(0, ptr("AVSwitchLauncher"), ptr(title), 0, 0, 0, 0, 0, 0, 0, instance, 0)
 	if wnd == 0 {
-		fail("The launcher could not create its window.")
+		fail(tr("The launcher could not create its window."))
 		return
 	}
 	icon = notifyIcon{wnd: wnd, id: 1, flags: 1 | 2 | 4, msg: wmTray, icon: picture} // message, icon, tip

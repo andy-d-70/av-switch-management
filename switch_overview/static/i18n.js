@@ -60,6 +60,7 @@ if (LANG !== "en" && typeof document !== "undefined") {
   const version = (/\?.*$/.exec(document.currentScript?.src || "") || [""])[0];
   fetch(`/static/languages/${LANG}.json${version}`).then((r) => (r.ok ? r.json() : {})).then((entries) => {
     const tr = translator(entries);
+    window.translated = tr;                                   // for a text built out of parts
     const ATTRS = ["title", "placeholder", "aria-label"];
     const kept = (node) => !!node.closest?.("[translate=no], script, style, textarea");
     const text = (node) => {

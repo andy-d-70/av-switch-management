@@ -1,10 +1,18 @@
-"""The launcher's icon as a Windows resource object (.syso) that Go links into AVSwitch.exe: the four stripes of the
-logo. Written by hand (COFF with one .rsrc section), so that no resource compiler is needed."""
+"""The launcher's icon and manifest as a Windows resource object (.syso) that Go links into AVSwitch.exe. The icon: the
+four stripes of the logo. Written by hand (COFF with one .rsrc section), so that no resource compiler is needed."""
 import struct
 
 COLOURS = [(124, 92, 230), (42, 172, 150), (232, 192, 64), (232, 122, 70)]      # red, green, blue
 SIZES = [16, 32, 48]
-RT_ICON, RT_GROUP_ICON, LANG = 3, 14, 0x409
+RT_ICON, RT_GROUP_ICON, RT_MANIFEST, LANG = 3, 14, 24, 0x409
+# today's look of buttons and the progress bar, and sharp text on a scaled screen
+MANIFEST = b'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0"
+ processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
+<application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>
+<dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware></windowsSettings></application>
+</assembly>'''
 
 
 def image(n: int) -> bytes:
@@ -24,7 +32,7 @@ def syso() -> bytes:
     pictures = [image(n) for n in SIZES]
     group = struct.pack("<HHH", 0, 1, len(SIZES)) + b"".join(
         struct.pack("<BBBBHHIH", n, n, 0, 0, 1, 32, len(p), i + 1) for i, (n, p) in enumerate(zip(SIZES, pictures)))
-    tree = {RT_ICON: {i + 1: p for i, p in enumerate(pictures)}, RT_GROUP_ICON: {1: group}}
+    tree = {RT_ICON: {i + 1: p for i, p in enumerate(pictures)}, RT_GROUP_ICON: {1: group}, RT_MANIFEST: {1: MANIFEST}}
 
     # three levels of directories (type, id, language), then the data entries, then the data
     def directory(entries: list[tuple[int, int, bool]]) -> bytes:
