@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -104,5 +105,33 @@ func TestLanguage(t *testing.T) {
 	chooseLanguage(root, "en")
 	if got := tr("Quit"); got != "Quit" {
 		t.Errorf("english: %q", got)
+	}
+}
+
+// many more files than there are workers: each one arrives whole, and the progress adds up
+func TestManyFilesAreCopiedSideBySide(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	var want int64
+	for i := range 300 {
+		path := filepath.Join(from, fmt.Sprintf("d%d", i%7), fmt.Sprintf("f%d", i))
+		os.MkdirAll(filepath.Dir(path), 0o700)
+		data := []byte(fmt.Sprintf("file %d", i))
+		want += int64(len(data))
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got int64
+	if err := copyTree(from, to, func(n int64) { got += n }); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 300 {
+		raw, err := os.ReadFile(filepath.Join(to, fmt.Sprintf("d%d", i%7), fmt.Sprintf("f%d", i)))
+		if err != nil || string(raw) != fmt.Sprintf("file %d", i) {
+			t.Fatalf("file %d: %q %v", i, raw, err)
+		}
+	}
+	if got != want {
+		t.Fatalf("progress %d of %d", got, want)
 	}
 }

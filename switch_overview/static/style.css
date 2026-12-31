@@ -1098,6 +1098,7 @@ html.working::after { content:""; position:fixed; top:0; left:0; width:100%; hei
 @media (max-width:700px) { .stats.columns { flex-wrap:wrap; } .stats.columns .col-away { white-space:nowrap; } }
 .older { color:#b26a00; font-size:13px; white-space:nowrap; }
 .reading { color:#b26a00; font-weight:600; } .reading .spin { margin:0 8px 0 0; }
+.fresh .updating { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; } .fresh .updating .spin { margin:0; }
 @media (min-width:701px) { .site-row .site-lead { display:inline-flex; align-items:center; gap:16px; min-width:220px; } }
 dialog.dialog.sheet { width:min(640px, calc(100vw - 16px)); overflow:auto; padding-bottom:0; scroll-padding-bottom:70px; }
 .tile .older.mark { font-weight:700; font-size:16px; margin-left:6px; }

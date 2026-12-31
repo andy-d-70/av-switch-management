@@ -7,8 +7,10 @@ the official embeddable Python from python.org, the Windows wheels of requiremen
 Nothing copyleft or unclear may be shipped: tools/notices.py collects the notices and checks the finished zip.
 """
 import hashlib
+import importlib.util
 import io
 import os
+import py_compile
 import shutil
 import subprocess
 import sys
@@ -98,6 +100,62 @@ def vendor_list(deb: bytes) -> bytes:
     raise ValueError("no files in the package")
 
 
+# Fewer and ready files: a virus scanner looks at every file that is written, at the install and again when Python
+# compiles at the first start. So Python arrives compiled, and pure-Python packages arrive in one archive.
+PACKED = "python/Lib/packages.zip"
+AS_FILES = {"pysnmp"}                       # loads its MIB modules from a folder
+
+
+def compiled(source: bytes, name: str) -> bytes:
+    """The .pyc of one module. "name" is what a traceback shows: a relative one, nothing of this computer."""
+    with tempfile.TemporaryDirectory() as tmp:
+        src, out = Path(tmp, "m.py"), Path(tmp, "m.pyc")
+        src.write_bytes(source)
+        py_compile.compile(str(src), cfile=str(out), dfile=name, doraise=True,
+                           invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+        return out.read_bytes()
+
+
+def beside(name: str) -> str:
+    """Where Python looks for the compiled form of a module that lies there as source."""
+    folder, _, module = name.rpartition("/")
+    return f"{folder}/__pycache__/{module[:-3]}.{sys.implementation.cache_tag}.pyc"
+
+
+def library_files(wheels: list[Path]) -> tuple[dict[str, bytes], dict[str, bytes]]:
+    """-> (what goes into site-packages, what goes into the archive). A package is packed only if it is nothing but
+    Python: anything that opens a file of its own stays in a folder."""
+    files: dict[str, bytes] = {}
+    for wheel in wheels:
+        with zipfile.ZipFile(wheel) as z:
+            files.update({n: z.read(n) for n in z.namelist() if not n.endswith("/")})
+    kinds: dict[str, set[str]] = {}
+    for name in files:
+        kinds.setdefault(name.split("/")[0], set()).add(name.rsplit(".", 1)[-1])
+    packed = {top for top, has in kinds.items() if top not in AS_FILES and "py" in has and has <= {"py", "pyi", "typed", "md"}}      # md: documents, not read by the program
+    loose, archive = {}, {}
+    for name, data in files.items():
+        top = name.split("/")[0]
+        if top in packed:
+            if name.endswith(".py"):
+                archive[name + "c"] = compiled(data, name)
+            continue
+        loose[name] = data
+        if name.endswith(".py") and not top.endswith((".data", ".dist-info")):
+            loose[beside(name)] = compiled(data, name)
+    return loose, archive
+
+
+def pack(archive: dict[str, bytes]) -> bytes:
+    """One archive with its folder entries (a package without __init__.py needs them), not compressed: quicker to load."""
+    folders = {name[:i + 1] for name in archive for i, c in enumerate(name) if c == "/"}
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+        for name in sorted(folders | set(archive)):
+            z.writestr(zipfile.ZipInfo(name), archive.get(name, b""))
+    return out.getvalue()
+
+
 def launcher() -> bytes:
     """AVSwitch.exe, built with the local Go (standard library only) from tools/winlauncher."""
     sys.path.insert(0, str(ROOT / "tools" / "winlauncher"))
@@ -125,6 +183,8 @@ def go_license() -> str:
 
 
 def main() -> int:
+    if sys.version_info[:2] != tuple(int(x) for x in PYTHON.split(".")[:2]):
+        sys.exit(f"not built: the files are compiled here, so this needs Python {PYTHON.rsplit('.', 1)[0]} like the app")
     cache = OUT / "cache"
     wheels = cache / f"wheels-{PYTHON}"
     shutil.rmtree(wheels, ignore_errors=True)      # a wheel of an older version must not get into the zip
@@ -166,15 +226,18 @@ def main() -> int:
             for n in z.namelist():
                 if n != f"{tag}._pth" and n not in UNUSED:
                     put(f"python/{n}", z.read(n))
-        put(f"python/{tag}._pth", f"{tag}.zip\r\n.\r\nLib\\site-packages\r\n..\\app\r\n")   # nothing else is on the path
-        for wheel in sorted(wheels.glob("*.whl")):
-            with zipfile.ZipFile(wheel) as z:
-                for n in z.namelist():
-                    put(f"python/Lib/site-packages/{n}", z.read(n))
+        put(f"python/{tag}._pth", f"{tag}.zip\r\n.\r\nLib\\packages.zip\r\nLib\\site-packages\r\n..\\app\r\n")   # nothing else is on the path
+        loose, archive = library_files(sorted(wheels.glob("*.whl")))
+        for n, data in loose.items():
+            put(f"python/Lib/site-packages/{n}", data)
+        put(PACKED, pack(archive))
         files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "switch_overview", "docs/WHATS-NEW.md", "docs/LICENCES.md",
                                 "LICENSE"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
         for f in files:
-            put(f"app/{f}", (ROOT / f).read_bytes())
+            data = (ROOT / f).read_bytes()
+            put(f"app/{f}", data)
+            if f.endswith(".py"):
+                put(f"app/{beside(f)}", compiled(data, f))
         put("app/oui.txt", vendors)
         put("AVSwitch.exe", launcher())
         put("app/LICENSE-GO.txt", go_license())      # in app/, so that it is installed too

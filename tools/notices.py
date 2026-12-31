@@ -199,19 +199,35 @@ def notices(wheels: list[Path], cache: Path, python: str, lock: bool = False) ->
     return "\n".join(out) + "\n"
 
 
+PACKED = "AVSwitch/python/Lib/packages.zip"          # the pure-Python packages (build_windows.py)
+
+
+def _check_packed(z: zipfile.ZipFile, names: list[str]) -> list[str]:
+    """Looks into the archive of packed packages: compiled Python only, each file of a package that has its metadata."""
+    owned = set()
+    for name in names:
+        if re.search(r"site-packages/[^/]+\.dist-info/RECORD$", name):
+            owned |= {line.split(",")[0] for line in z.read(name).decode().splitlines()}
+    with zipfile.ZipFile(io.BytesIO(z.read(PACKED))) as inner:
+        return [f"in packages.zip, not a module of a listed package: {n}" for n in inner.namelist()
+                if not n.endswith("/") and not (n.endswith(".pyc") and n[:-1] in owned)]
+
+
 def check(archive: Path) -> None:
     """Fails for anything in the zip that is not accounted for."""
     problems = []
     with zipfile.ZipFile(archive) as z:
         names = z.namelist()
         for name in names:
-            if re.search(r"\.(zip|whl|egg|tar|gz|7z|cab|msi)$", name, re.I) and name != "AVSwitch/python/python313.zip":
+            if re.search(r"\.(zip|whl|egg|tar|gz|7z|cab|msi)$", name, re.I) and name not in ("AVSwitch/python/python313.zip", PACKED):
                 problems.append(f"archive inside the archive, not looked into: {name}")
             base = re.sub(r"\.cp\d+-win_\w+(?=\.pyd$)", "", name.rsplit("/", 1)[-1])
             if re.search(r"\.(exe|dll|pyd|so|lib|a|jar)$", base, re.I):
                 inside_packages = "/site-packages/" in name
                 if base not in (WHEELS if inside_packages else CPYTHON | MICROSOFT | OURS):
                     problems.append(f"compiled file not accounted for: {name}")
+        if PACKED in names:
+            problems += _check_packed(z, names)
         found = set()
         for prefix, meta in _metadata(z):
             package = meta["Name"]

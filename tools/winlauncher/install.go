@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 )
 
 // what belongs to the program and is replaced as a whole, so that nothing of an older version stays
@@ -36,8 +38,28 @@ func size(from string) (total int64) {
 	return total
 }
 
+// copies at once: a virus scanner looks at every new file, and it can look at several at the same time
+const workers = 8
+
+func copyFile(path, target string) (int64, error) {
+	in, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
+	if err != nil {
+		return 0, err
+	}
+	n, err := io.Copy(out, in)
+	return n, errors.Join(err, out.Close())
+}
+
+// copyTree makes the folders first and then copies the files side by side. copied is only called from the caller's
+// goroutine; after an error no further file is started.
 func copyTree(from, to string, copied func(int64)) error {
-	return filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
+	var files []string // relative to from
+	err := filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -45,26 +67,60 @@ func copyTree(from, to string, copied func(int64)) error {
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(to, rest)
 		if d.IsDir() {
-			return os.MkdirAll(target, 0o700)
+			return os.MkdirAll(filepath.Join(to, rest), 0o700)
 		}
 		if !d.Type().IsRegular() {
 			return fmt.Errorf("not a plain file: %s", path)
 		}
-		in, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer in.Close()
-		out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
-		if err != nil {
-			return err
-		}
-		n, err := io.Copy(out, in)
-		copied(n)
-		return errors.Join(err, out.Close())
+		files = append(files, rest)
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	type result struct {
+		n   int64
+		err error
+	}
+	var (
+		next    = make(chan string)
+		results = make(chan result)
+		failed  atomic.Bool
+		running sync.WaitGroup
+	)
+	for range workers {
+		running.Add(1)
+		go func() {
+			defer running.Done()
+			for rest := range next {
+				if failed.Load() {
+					continue
+				}
+				n, err := copyFile(filepath.Join(from, rest), filepath.Join(to, rest))
+				if err != nil {
+					failed.Store(true)
+				}
+				results <- result{n, err}
+			}
+		}()
+	}
+	go func() {
+		for _, rest := range files {
+			next <- rest
+		}
+		close(next)
+		running.Wait()
+		close(results)
+	}()
+	var first error
+	for r := range results {
+		copied(r.n)
+		if first == nil {
+			first = r.err
+		}
+	}
+	return first
 }
 
 // install copies the parts of "from" into "to". First everything is copied beside the old parts, then they are

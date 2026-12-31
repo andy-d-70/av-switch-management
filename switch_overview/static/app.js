@@ -2432,7 +2432,7 @@ function renderSwitch(sites, sw, peek = null, shown = null) {
   if (me.admin && !sw.preview) $("#crumb").append(stpMark(sw));
   $("#fresh").replaceChildren(dot(sw.disabled ? "none" : sw.error ? "bad" : "ok"),
     sw.preview ? (sw.error ? "no answer" : `read ${age(sw.last_ok)}`) : sw.disabled ? "disabled" : sw.error ? (sw.last_ok ? `last poll failed ${age(sw.last_poll || sw.last_ok)} · data from ${age(sw.last_ok)}` : "last poll failed · no data yet") : `updated ${age(sw.last_ok)}`,
-    sw.refreshing ? " · updating …" : "");
+    ...(sw.refreshing ? [el("span", { class: "updating", role: "status" }, el("span", { class: "spin" }), el("span", {}, "Updating switch"))] : []));
   if (viewed.id !== sw.id && !sw.preview) openSites.add(sw.site.id);             // the shown switch is visible in the list
   if (!sw.preview && sites.sites?.length) pageDevice = { id: sw.id, host: sw.host, site: sw.site.id };      // not the look from the map
   const side = sidebar(sites, sw.preview ? null : sw.id, {
@@ -2492,9 +2492,8 @@ function renderSwitch(sites, sw, peek = null, shown = null) {
   }
   if (!d) { content.append(el("p", {}, "No data from this switch yet.")); return; }
   if (peek && !sw.preview && otherSites(sw, sw.site.id).length) content.append(el("p", {}, alsoMark(sw, sw.site.id)));
-  // stored data is shown at once: say clearly that it is from before while the switch is read
-  if (sw.refreshing) content.append(el("p", { class: "reading", role: "status" }, el("span", { class: "spin" }),
-    "Reading the switch now. What you see is from before."));
+  // stored data is shown at once; the header says that a newer state is on the way (the window over the map has no header)
+  if (sw.refreshing && peek) content.append(el("p", { class: "reading", role: "status" }, el("span", { class: "spin" }), "Updating switch"));
   if (d.kind === "router") {
     const at = !peek && !sw.preview && me.admin ? sites.sites.find((s) => s.id === sw.site.id) : null;
     const listed = at && [...at.switches, ...(at.routers || [])].find((s) => s.id === sw.id);
@@ -2997,7 +2996,7 @@ let peeked = 0, peekColors = null;
 async function peek(id, { host = null, port = null } = {}) {
   const box = $("#peek"), body = $("#peek-body"), mine = ++peeked;
   if (!box.open) { peekColors = colors; box.showModal(); }
-  $("#peek-title").textContent = "Reading the switch …";
+  $("#peek-title").textContent = "Updating switch";
   $("#peek-open").href = host ? `#/look/${encodeURIComponent(host)}` : `#/switch/${encodeURIComponent(id)}`;
   body.replaceChildren();
   const read = async (again) => {
@@ -4041,7 +4040,7 @@ async function render() {
       return;
     }
     if (look) {
-      $("#switch").replaceChildren(el("p", { class: "content" }, "Reading the switch ..."));
+      $("#switch").replaceChildren(el("p", { class: "content" }, "Updating switch"));
       const host = decodeURIComponent(look[1]), again = lookAgain === host;
       lookAgain = "";
       const [sites, sw] = await Promise.all([api("/api/sites"),
@@ -4242,7 +4241,10 @@ $("#logout").addEventListener("click", async () => {
   history.replaceState(null, "", "#/");
   showLogin();
 });
-$("#refresh").addEventListener("click", render);
+$("#refresh").addEventListener("click", () => {
+  const onSwitch = /^#\/switch\/(.+)$/.exec(location.hash);
+  if (onSwitch) readColours({ id: decodeURIComponent(onSwitch[1]) }); else render();
+});
 // only on this click does the server ask GitHub
 // --- heartbeat -----------------------------------------------------------------------
 const HEARTBEAT_MS = 30000;

@@ -2,6 +2,12 @@
 
 Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 
+## Unreleased
+
+- The Refresh button in the top bar checks the access lights of a switch page too
+~ Windows: installing and updating is much faster
+~ "Updating switch" is shown in the top bar; the page no longer moves when it goes
+
 ## 0.3.3-beta (2026-12-31)
 
 - Front panel: blue arrow down also for a router below the switch
