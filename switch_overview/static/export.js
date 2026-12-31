@@ -75,6 +75,9 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+// a word of the app in the chosen language (what is drawn here is not part of the page, so nothing else translates it)
+const word = (text) => (window.translated || String)(text);
+
 // --- switch handout ------------------------------------------------------------------
 // One white A4 sheet, landscape (297 x 210 mm, 1123 x 794 units): name, front panel, a short VLAN
 // legend and one line per port (up to 48 in two columns). No addresses, no neighbours: it is meant
@@ -97,7 +100,7 @@ function handoutSheet(sw, mono = false, when = new Date()) {
 
   text(M, 38, sw.name, 24, { "font-weight": 700 });
   text(M, 57, [sw.site?.name, d.model].filter(Boolean).join(" · "), 13, { fill: "#444" });
-  text(W - M, 57, `data of ${stampText(new Date((sw.last_ok || when.getTime() / 1000) * 1000))} · created ${stampText(when)}`, 12,
+  text(W - M, 57, word(`data of ${stampText(new Date((sw.last_ok || when.getTime() / 1000) * 1000))} · created ${stampText(when)}`), 12,
     { fill: "#444", "text-anchor": "end" });
 
   const front = panel(d.model, d.ports.map((p) => ({ port: p.port, fiber: p.media === "fiber" || p.media === "combo", up: true,
@@ -124,7 +127,7 @@ function handoutSheet(sw, mono = false, when = new Date()) {
     x += room;
     shown++;
   }
-  if (shown < used.length) text(W - M, y + row * 15, `+${used.length - shown} more`, 11, { fill: "#444", "text-anchor": "end" });
+  if (shown < used.length) text(W - M, y + row * 15, word(`+${used.length - shown} more`), 11, { fill: "#444", "text-anchor": "end" });
   y += row * 15 + 22;
 
   // ports: neighbours in port order with the same setting become one line ("9-13"); disabled ports stay apart
@@ -148,10 +151,10 @@ function handoutSheet(sw, mono = false, when = new Date()) {
   const cols = { port: 0, desc: 62, untagged: 62 + 150, tagged: 62 + 150 + 74 };
   for (const c of [0, 1]) {
     const x0 = M + c * (cw + gap);
-    text(x0, y, "Port", 11, { "font-weight": 700, fill: "#444" });
-    text(x0 + cols.desc, y, "Description", 11, { "font-weight": 700, fill: "#444" });
-    text(x0 + cols.untagged, y, "Untagged", 11, { "font-weight": 700, fill: "#444" });
-    text(x0 + cols.tagged, y, "Tagged", 11, { "font-weight": 700, fill: "#444" });
+    text(x0, y, word("Port"), 11, { "font-weight": 700, fill: "#444" });
+    text(x0 + cols.desc, y, word("Description"), 11, { "font-weight": 700, fill: "#444" });
+    text(x0 + cols.untagged, y, word("Untagged"), 11, { "font-weight": 700, fill: "#444" });
+    text(x0 + cols.tagged, y, word("Tagged"), 11, { "font-weight": 700, fill: "#444" });
     svg("line", { x1: x0, y1: y + 4, x2: x0 + cw, y2: y + 4, stroke: "#999" }, root);
   }
   y += 4;
@@ -162,7 +165,7 @@ function handoutSheet(sw, mono = false, when = new Date()) {
     if (p.untagged.length) {
       square(x0 + cols.untagged, base - size + 1, p.untagged[0], size - 1);
       text(x0 + cols.untagged + size + 3, base, fit(p.untagged.join(", "), cols.tagged - cols.untagged - size - 8, size), size);
-    } else if (p.admin === "down") text(x0 + cols.untagged, base, "disabled", size, { fill: "#666" });
+    } else if (p.admin === "down") text(x0 + cols.untagged, base, word("disabled"), size, { fill: "#666" });
     if (p.tagged.length) text(x0 + cols.tagged, base, fit(portRanges(p.tagged), cw - cols.tagged, size), size);
     svg("line", { x1: x0, y1: base + (rowH - size) / 2 + 1, x2: x0 + cw, y2: base + (rowH - size) / 2 + 1, stroke: "#ddd", "stroke-width": 0.6 }, root);
   });
@@ -221,19 +224,19 @@ function listSheets(spec, mono = false, when = new Date()) {
     const root = svg("svg", { xmlns: "http://www.w3.org/2000/svg", "font-family": FONT, viewBox: `0 0 ${W} ${H}` });
     svg("rect", { x: 0, y: 0, width: W, height: H, fill: "#ffffff" }, root);
     const text = (x, y, value, sz = 12, extra = {}) => { svg("text", { x, y, "font-size": sz, fill: "#111111", ...extra }, root).textContent = value; };
-    text(M, 38, spec.title, 22, { "font-weight": 700 });
-    text(M, 56, fit(spec.subtitle || "", W - 2 * M - 220, 12), 12, { fill: "#444" });
-    text(W - M, 38, `page ${page + 1} of ${pages}`, 12, { fill: "#444", "text-anchor": "end" });
-    text(W - M, 56, `created ${stampText(when)}`, 12, { fill: "#444", "text-anchor": "end" });
-    if (spec.filters) text(M, 74, fit(`Shown: ${spec.filters}`, W - 2 * M, 11), 11, { fill: "#444" });
-    for (const c of cols) text(c.x, top - 6, fit(c.head, c.w, 11, true), 11, { "font-weight": 700, fill: "#444" });
+    text(M, 38, word(spec.title), 22, { "font-weight": 700 });
+    text(M, 56, fit(word(spec.subtitle || ""), W - 2 * M - 220, 12), 12, { fill: "#444" });
+    text(W - M, 38, word(`page ${page + 1} of ${pages}`), 12, { fill: "#444", "text-anchor": "end" });
+    text(W - M, 56, word(`created ${stampText(when)}`), 12, { fill: "#444", "text-anchor": "end" });
+    if (spec.filters) text(M, 74, fit(word(`Shown: ${spec.filters}`), W - 2 * M, 11), 11, { fill: "#444" });
+    for (const c of cols) text(c.x, top - 6, fit(word(c.head), c.w, 11, true), 11, { "font-weight": 700, fill: "#444" });
     svg("line", { x1: M, y1: top - 2, x2: W - M, y2: top - 2, stroke: "#999" }, root);
     rows.slice(page * perPage, (page + 1) * perPage).forEach((row, i) => {
       const base = top + (i + 1) * rowH - 5;
       for (const c of cols) text(c.x, base, fit(c.get(row) || "", c.w, size, !!c.bold), size, c.bold ? { "font-weight": 700 } : {});
       svg("line", { x1: M, y1: base + 4, x2: W - M, y2: base + 4, stroke: "#ddd", "stroke-width": 0.6 }, root);
     });
-    if (cut > 0 && page === pages - 1) text(M, H - M + 4, `${cut} more rows are not printed (at most ${LIST_ROWS_MAX}); narrow the filters.`, 11, { fill: "#444" });
+    if (cut > 0 && page === pages - 1) text(M, H - M + 4, word(`${cut} more rows are not printed (at most ${LIST_ROWS_MAX}); narrow the filters.`), 11, { fill: "#444" });
     if (mono) greyscale(root, ruler);
     out.push({ node: root, width: W, height: H });
   }
@@ -250,7 +253,7 @@ function downloadCSV(spec) {
   const when = new Date();
   const cols = spec.columns || [];
   const esc = (v) => { const s = String(v ?? "").replace(/^(?=[=+\-@\t\r])/, "'"); return s.includes(",") || s.includes('"') || s.includes("\n") ? `"${s.replace(/"/g, '""')}"` : s; };
-  const header = cols.map((c) => esc(c.head)).join(",");
+  const header = cols.map((c) => esc(word(c.head))).join(",");
   const rows = (spec.rows || []).map((r) => cols.map((c) => esc(c.get(r))).join(","));
   const body = [header, ...rows].join("\r\n");
   const blob = new Blob(["﻿" + body], { type: "text/csv;charset=utf-8" });  // BOM for Excel

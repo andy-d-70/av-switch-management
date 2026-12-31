@@ -2,6 +2,14 @@
 
 Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 
+## 0.3.3-beta (2026-12-31)
+
+- Front panel: blue arrow down also for a router below the switch
+- install.sh --restore no longer stops at the default answer
+- A backup of another server can be restored on an installed server
+~ Reading switches rewritten in Go for performance reasons: about 9 times less CPU per poll (0.17 s instead of 1.56 s), same poll time; needs Go 1.24 or newer, which install.sh installs
+~ Translations completed, with flags; other languages are coming soon
+
 ## 0.3.2-beta (2026-12-30)
 
 + Windows: language English or German, at first that of Windows; chosen in the icon's menu or on the pages

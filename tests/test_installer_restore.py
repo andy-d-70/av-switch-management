@@ -22,12 +22,14 @@ SCRIPT = "\n".join([
     part("die() {", "# ask VAR"),
     'chown() { :; }; chgrp() { :; }; ETC_DIR=$1/etc; remember() { echo "remember $1"; }; as_user() { "$@"; }',
     'install() { local a=(); while (($#)); do case $1 in -o | -g | -m) shift 2 ;; *) a+=("$1"); shift ;; esac; done; cp -- "${a[@]}"; }',
-    'app() { local out=${@: -1}; mkdir "$out"; cp "$APP_DIR"/content/* "$out"/; }',
+    # "other" in the top folder: the backup is of another server, so this server's own password does not open it
+    'app() { local out=${@: -1}; if [[ -e $APP_DIR/other && " $* " != *" --ask "* ]]; then echo "wrong password" >&2; return 1; fi',
+    '        mkdir "$out"; cp "$APP_DIR"/content/* "$out"/; }',
     'helper() { sed -n "s/^$3: //p" "$2"; }',
     'backup_password_file() { echo "$APP_DIR/etc/backup_password"; }',
     'set_backup_password() { echo "asked for the password" ; echo pw >"$1"; }',
     part("# --- restore ----", "if [[ -n $restore ]]; then\n    ((interactive))"),
-    'case $2 in new) restore_new "$3" ;; delete) delete_upload "$3" "$STATE_DIR/data.db" ;; esac'])
+    'case $2 in installed) open_backup_file "$3" "$CONFIG"; echo OPENED ;; new) restore_new "$3" ;; delete) delete_upload "$3" "$STATE_DIR/data.db" ;; esac'])
 
 
 @unittest.skipUnless(shutil.which("bash"), "needs bash")
@@ -60,6 +62,15 @@ class RestoreTest(unittest.TestCase):
         self.assertIn("asked for the password", out.stdout)              # for the backups of the new server
         self.assertTrue(self.backup.exists())                            # only an uploaded file is deleted
         self.assertEqual(self.left_over(), [])
+
+    def test_the_backup_of_another_server_asks_for_its_password(self):
+        out = self.run_part("installed", self.backup)
+        self.assertNotIn("password this backup", out.stdout)             # this server's own opens it: not asked
+        (self.top / "other").touch()
+        out = self.run_part("installed", self.backup)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("password this backup was made with", out.stdout)
+        self.assertIn("OPENED", out.stdout)
 
     def test_a_database_elsewhere_is_not_restored(self):
         (self.top / "content" / "config.yaml").write_text("database: /srv/other.db\n")

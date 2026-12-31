@@ -177,8 +177,8 @@ function renderIntercom(data, sites, extra, host = $("#sites")) {
   };
 
   const entry = (m, head, body, buttons) => el("div", { class: `message${m.new ? " new" : ""}` },
-    el("div", { class: "message-head" }, pick(m), ...head, el("span", { class: "spacer" }), el("span", { class: "muted", title: new Date(m.at * 1000).toLocaleString() }, age(m.at))),
-    ...body, ...m.acks.map((a) => el("p", { class: "muted", title: new Date(a.at * 1000).toLocaleString() }, `✓ acknowledged by ${a.by}`)),
+    el("div", { class: "message-head" }, pick(m), ...head, el("span", { class: "spacer" }), el("span", { class: "muted", title: new Date(m.at * 1000).toLocaleString(DATE_LOCALE) }, age(m.at))),
+    ...body, ...m.acks.map((a) => el("p", { class: "muted", title: new Date(a.at * 1000).toLocaleString(DATE_LOCALE) }, `✓ acknowledged by ${a.by}`)),
     el("div", { class: "choices" }, m.acked || me.simulated_by ? null : button("Acknowledge", "light", () => act(`/${m.id}/ack`)), ...buttons));
   const button = (text, kind, onclick) => el("button", { type: "button", class: `btn ${kind}`, onclick }, text);
   const remove = (m, text) => button(text, "light", () => (text !== "Delete" || window.confirm("Delete this message for everyone?")) && act(`/${m.id}/delete`));

@@ -36,7 +36,7 @@ const journalFilter = { who: "", action: "" };
 const journalQuery = (limit = 500) => `/api/journal?${new URLSearchParams({ limit, ...journalFilter })}`;
 
 function renderJournal(data) {
-  const fmt = (ts) => new Date(ts * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "medium" });
+  const fmt = (ts) => new Date(ts * 1000).toLocaleString(DATE_LOCALE, { dateStyle: "short", timeStyle: "medium" });
   const label = (a) => ACTION_LABELS[a] || a;
   const msg = el("p", { class: "muted", role: "status" });
   const who = el("input", { type: "search", maxlength: "100", value: journalFilter.who, placeholder: "user, target or address", "aria-label": "Search the journal" });

@@ -18,9 +18,9 @@ OUT = ROOT / "static" / "languages" / "en.json"
 NOT_TEXT = re.compile(r"(?:\b(?:class|type|id|href|for|list|rel|role|d|name|method|autocomplete|autocapitalize|inputmode|"
                       r"enterkeyhint|viewBox|popover|draggable|target|src|accept|pattern|fill|stroke|transform|points|"
                       r"text-anchor|dateStyle|timeStyle|weekday|hour|minute|day|month|year|credentials|cache)\"?\s*:|"
-                      r"(?:\$|querySelector|querySelectorAll|closest|matches|createElement|createElementNS|addEventListener|"
+                      r"(?:\$|(?<![A-Za-z_])(?:querySelector|querySelectorAll|closest|matches|createElement|createElementNS|addEventListener|"
                       r"removeEventListener|getElementById|getItem|setItem|removeItem|getAttribute|removeAttribute|"
-                      r"matchMedia|startsWith|endsWith|includes|split|join|replace|test|api|svg|el)\(|"
+                      r"matchMedia|startsWith|endsWith|includes|split|join|replace|test|api|svg|el))\(|"
                       r"\.(?:className|cssText|font|fillStyle|strokeStyle|textAlign|textBaseline)\s*=|[=!]==?)\s*$")
 PLURAL = re.compile(r"""\?\s*(["'])(\w{0,3})\1\s*:\s*(["'])(\w{0,3})\3\s*$""")
 
@@ -187,8 +187,55 @@ def advice_texts():
                 yield from (line for line in text.split("\n") if re.search(r"[A-Za-z]{2}", line.replace("{}", "")))
 
 
+# texts the reading above cannot see: single lower-case words and values that come from the server
+MORE = (
+    "Demo with made-up data - switch actions are simulated, nothing is saved.",
+    "This is a demo: changes are not saved.",
+    "not part of the demo",
+    "{} VLANs. Click one to trace it down to the ports. Some switches have no data yet and are not counted.",
+    "All sites ▾",
+    "→ {}, port {}",
+    ". It contains user data, so keep only the lines starting with",
+    "exempt users from one-time passwords",
+    "all",
+    "none",
+    "on",
+    "off",
+    "yes",
+    "no",
+    "now",
+    "up",
+    "down",
+    "failed",
+    "forwarding",
+    "delivering",
+    "searching",
+    "description",
+    "directory",
+    "recurring",
+    "once",
+    "static",
+    "answered",
+    "announcement",
+    "(this one)",
+    "(you)",
+    "(compared only)",
+    "private (random) address",
+    ". Every update makes a backup first.",
+    "{} vendor",
+    "{} vendors",
+    "{}/{} up",
+    "{} failed",
+    "{} ok, {} failed",
+    "{} ok, {} failed · {} rpm",
+    "Fan {}: failed",
+    "⚠ Fan {}: failed",
+    "⚠ no backup password: {} does not exist (install.sh --setup backup)",
+)
+
+
 def collect() -> list[str]:
-    texts: set[str] = set()
+    texts: set[str] = set(MORE)
     for path in sorted((ROOT / "static").glob("*.js")):
         if path.name == "i18n.js":
             continue

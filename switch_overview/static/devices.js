@@ -26,7 +26,7 @@ async function saveComment(macs, text) {
   return r;
 }
 
-const commentHint = (i) => (i.comment_admin_at ? `changed by admin on ${new Date(i.comment_admin_at * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}` : "");
+const commentHint = (i) => (i.comment_admin_at ? `changed by admin on ${new Date(i.comment_admin_at * 1000).toLocaleString(DATE_LOCALE, { dateStyle: "short", timeStyle: "short" })}` : "");
 function commentCell(i) {
   const hint = commentHint(i);
   const note = hint ? el("small", { class: "muted comment-hint" }, hint) : null;

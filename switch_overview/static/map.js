@@ -1034,7 +1034,8 @@ function renderMap(full, chosen, extra) {
     const blocked = data.links.filter((l) => l.blocked).length;
     if (blocked) parts.push(`${blocked} blocked by spanning tree (dashed)`);
     if (mismatches) parts.push(st.warn ? "⚠ = VLAN settings differ between the ends" : `${mismatches} with differing VLAN settings`);
-    notes.textContent = data.links.length ? parts.join(" · ") : "No links between switches found: they appear when LLDP on one switch names another one here.";
+    // part by part: the joined line is no text the translator knows
+    notes.textContent = data.links.length ? parts.map(window.translated || String).join(" · ") : "No links between switches found: they appear when LLDP on one switch names another one here.";
   };
   summary();
   const centreSelect = el("select", { class: "pick", "aria-label": "Centre switch", onchange: (e) => centreOn(e.target.value || null) },

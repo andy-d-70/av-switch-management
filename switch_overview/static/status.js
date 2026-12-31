@@ -6,8 +6,8 @@ const bytes = (n) => (n === null || n === undefined ? "–" : n >= GIB ? `${(n /
 const forHow = (s) => (s === null || s === undefined ? "–" : s >= 172800 ? `${Math.floor(s / 86400)} days` : s >= 7200 ? `${Math.floor(s / 3600)} h` : `${Math.floor(s / 60)} min`);
 const secs = (s) => (s === null || s === undefined ? "–" : s < 10 ? `${s.toFixed(1)} s` : `${Math.round(s)} s`);
 const percent = (v) => (v === null || v === undefined ? "–" : `${Math.round(v * 10) / 10} %`);
-const stamp = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
-const dayName = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "numeric" });
+const stamp = (t) => new Date(t * 1000).toLocaleString(DATE_LOCALE, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+const dayName = (t) => new Date(t * 1000).toLocaleDateString(DATE_LOCALE, { weekday: "short", day: "numeric", month: "numeric" });
 
 // The page is a row of folders, closed until asked for. A dot on a closed one says that something
 // in it needs a look: red = a failure, yellow = a warning.
@@ -79,7 +79,7 @@ function timeChart(title, note, rows, column, history, fmt = percent, nice = cei
   midnight.setHours(24, 0, 0, 0);
   for (let t = midnight.getTime() / 1000; t < history.now; t += 86400) {
     svg("line", { x1: x(t), x2: x(t), y1: H - B, y2: H - B + 4, class: "grid" }, plot);
-    if (x(t) < W - R - 20) svg("text", { x: x(t), y: H - 6, class: "axis" }, plot).textContent = new Date(t * 1000).toLocaleDateString([], { weekday: "short" });
+    if (x(t) < W - R - 20) svg("text", { x: x(t), y: H - 6, class: "axis" }, plot).textContent = new Date(t * 1000).toLocaleDateString(DATE_LOCALE, { weekday: "short" });
   }
   // a break in the line where the app did not run
   let d = "", last = null;
@@ -414,7 +414,7 @@ function writtenText(written, ran) {
 function renderStatus(data) {
   const { polling, host, app, access, history, warnings } = data;
   const cert = access.certificate;
-  const certText = cert.expires ? `${new Date(cert.expires * 1000).toLocaleDateString()} (${cert.mode})`
+  const certText = cert.expires ? `${new Date(cert.expires * 1000).toLocaleDateString(DATE_LOCALE)} (${cert.mode})`
     : cert.mode === "off" ? "none here: the reverse proxy has it" : "cannot be read";
   const failed = polling.switches.filter((s) => s.error).length;
   const serverWarnings = warnings.length ? el("div", { class: "card warnings", role: "alert" }, ...warnings.map((w) => el("p", {}, "⚠ ", w))) : null;

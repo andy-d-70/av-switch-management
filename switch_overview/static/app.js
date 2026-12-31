@@ -208,12 +208,12 @@ function uplinkPorts(ports, root = false) {
   return new Set([...found, ...ports.filter((p) => lags.has(p.lag))].filter((p) => p.oper === "up").map((p) => p.port));
 }
 
-// ports towards other switches, only where spanning tree says which way is up (there is a root port, or this is the root);
-// a router is not below the switch
+// ports towards other switches and routers, only where spanning tree says which way is up (there is a root port, or this
+// is the root); what is on the uplink port is above, not below
 function downlinkPorts(d, up) {
   if (!up.size && !d.rstp?.root) return new Set();
   const live = d.ports.filter((p) => p.oper === "up" && p.stp !== "blocked" && !up.has(p.port));
-  const found = live.filter((p) => p.neighbors.some((n) => !n.router && !n.ap && (n.switch_id || n.bridge)));
+  const found = live.filter((p) => p.neighbors.some((n) => !n.ap && (n.router || n.switch_id || n.bridge)));
   const lags = new Set(found.map((p) => p.lag).filter(Boolean));
   return new Set([...found, ...live.filter((p) => lags.has(p.lag))].map((p) => p.port));
 }
@@ -1296,7 +1296,7 @@ function topNav() {
     ["Alerting", "#/alerting"], ["Security", "#/security"], ["Settings", "#/settings"], ["Journal", "#/journal"], ["Setup check", "#/setup"]].filter(portablePage).concat(me.portable ? [["Backup and import", "#/portable"]] : []) : []);
 }
 placeUnder($("#account-menu"), $("#account"));
-$("#account-menu").addEventListener("click", (e) => { if (e.target.closest("button:not(.theme)")) $("#account-menu").hidePopover(); });
+$("#account-menu").addEventListener("click", (e) => { if (e.target.closest("button:not(.theme, #language)")) $("#account-menu").hidePopover(); });
 
 // --- context menu (right-click) ---------------------------------------------------
 let ctxMenuEl = null;
@@ -2196,9 +2196,10 @@ function drawBulk() {
 }
 // the mouseover of a port on the front panel: the main facts, without clicking
 function portHint(p) {
-  return [`Port ${p.port}`, p.alias, p.neighbors?.length > 1 ? `${p.neighbors.length} neighbours` : p.neighbors?.[0] ? neighbor(p.neighbors[0]) : "",
-    speed(p), p.untagged.length ? `VLAN ${p.untagged[0]}` : "", p.tagged.length ? `${p.tagged.length} tagged VLANs` : "",
-    p.poe ? `PoE: ${p.poe}${p.poe_class === undefined ? "" : ` · class ${p.poe_class}`}` : ""].filter(Boolean);
+  const t = window.translated || String;            // line by line: one text of all the lines would stay English
+  return [t(`Port ${p.port}`), p.alias, p.neighbors?.length > 1 ? `${p.neighbors.length} neighbours` : p.neighbors?.[0] ? neighbor(p.neighbors[0]) : "",
+    t(speed(p)), p.untagged.length ? `VLAN ${p.untagged[0]}` : "", p.tagged.length ? t(`${p.tagged.length} tagged VLANs`) : "",
+    p.poe ? `PoE: ${t(p.poe)}${p.poe_class === undefined ? "" : t(` · class ${p.poe_class}`)}` : ""].filter(Boolean);
 }
 function speed(p) {
   if (p.admin === "down") return "disabled";
@@ -2275,7 +2276,7 @@ function sidebar(data, activeId, on) {
     const open = openSites.has(site.id);
     const toggle = () => { toggleSite(data.sites, site); on.toggled(); };
     return [el("div", { class: site.parent ? "sside sub" : "sside" },
-      el("button", { type: "button", class: "fold", "aria-expanded": String(open), "aria-label": `${open ? "Fold" : "Unfold"} ${site.name}`, onclick: toggle }, open ? "▼" : "▶"),
+      el("button", { type: "button", class: "fold", "aria-expanded": String(open), "aria-label": said(open ? "Fold {}" : "Unfold {}", site.name), onclick: toggle }, open ? "▼" : "▶"),
       el("button", { type: "button", class: "goto", translate: "no", title: site.name, onclick: () => on.site(site.id) }, site.name), spinner(`s:${site.id}`), tagDots(site), siteHint(data.sites, site),
       el("small", {}, String(family(data.sites, site).reduce((n, s) => n + s.switches.length, 0)))),
     ...(open ? devicesOf(site) : []).map((sw) => el("a", { class: `sw${site.parent ? " sub" : ""}${sw.id === activeId ? " active" : ""}`, href: `#/switch/${encodeURIComponent(sw.id)}` },
@@ -3058,7 +3059,7 @@ function openImport(data) {
   imported = new Map();
   $("#import-file").value = "";
   $("#import-scope").replaceChildren(...(me.admin ? [el("option", { value: "" }, "All sites")] : []),
-    ...data.sites.filter((s) => canOn(s, "colors")).map((s) => el("option", { value: s.id }, `Only ${labelOf(s)}${s.own_colors ? " (has its own)" : ""}`)));
+    ...data.sites.filter((s) => canOn(s, "colors")).map((s) => el("option", { value: s.id }, said(s.own_colors ? "Only {} (has its own)" : "Only {}", labelOf(s)))));
   previewImport();
   $("#import").showModal();
 }
@@ -3724,16 +3725,26 @@ $("#freeze").addEventListener("click", () => {
   dialog.showModal();
 });
 
-// the language button: English, German, ... one after the other; remembered here and for the user
+// the languages in the account menu; the choice is remembered here and for the user
 function keepLanguage(lang) {
   try { localStorage.setItem("lang", lang); return localStorage.getItem("lang") === lang; } catch { return false; }
 }
-$("#language").textContent = LANG === "de" ? "Sprache: DE" : "Language: EN";
-$("#language").addEventListener("click", async () => {
-  const next = LANGUAGES[(LANGUAGES.indexOf(LANG) + 1) % LANGUAGES.length];
-  try { await api("/api/me/language", { method: "POST", body: JSON.stringify({ language: next }) }); } catch { return; }
-  if (keepLanguage(next)) location.reload();
-});
+const languageLabel = (lang) => [el("img", { class: "flag", src: `static/flags/${LANGUAGE_NAMES[lang][1]}.svg`, alt: "" }),
+  LANGUAGE_NAMES[lang][0]];
+async function chooseLanguage(lang) {
+  if (lang === LANG) return;
+  try { await api("/api/me/language", { method: "POST", body: JSON.stringify({ language: lang }) }); } catch { return; }
+  if (keepLanguage(lang)) location.reload();
+}
+$("#language").append(...languageLabel(LANG), " ▾");
+$("#language-list").append(...LANGUAGES.map((lang) => el("button",
+  { type: "button", lang, "aria-current": String(lang === LANG), onclick: () => chooseLanguage(lang) }, ...languageLabel(lang))));
+function showLanguages(open) {
+  $("#language-list").hidden = !open;
+  $("#language").setAttribute("aria-expanded", String(open));
+}
+$("#language").addEventListener("click", () => showLanguages($("#language-list").hidden));
+$("#account-menu").addEventListener("toggle", (e) => { if (e.newState === "closed") showLanguages(false); });
 
 // How big the windows are that people use, and how tall the pages get: for the layout on phones.
 const sizesSent = new Set();

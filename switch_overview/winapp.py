@@ -44,6 +44,11 @@ def write_config(data: Path, port: int) -> Path:
     return path
 
 
+def say(english: str, german: str) -> str:
+    """A message of the Windows app in the chosen language."""
+    return german if winport.language() == "de" else english
+
+
 def first_password(htpasswd: Path, ask=getpass.getpass) -> None:
     if htpasswd.exists():
         return
@@ -126,17 +131,17 @@ def daily_backups(cfg, config_path: str) -> None:
 
 def stop(data: Path, port: int, wait_s: float = 20) -> int:
     if not listening(port):
-        print("The app is not running.")
+        print(say("The app is not running.", "Die App läuft nicht."))
         return 0
     (data / "stop").touch()
     until = time.monotonic() + wait_s
     while listening(port):
         if time.monotonic() > until:
             (data / "stop").unlink(missing_ok=True)
-            print("The app did not stop.")
+            print(say("The app did not stop.", "Die App wurde nicht beendet."))
             return 1
         time.sleep(0.5)
-    print("Stopped.")
+    print(say("Stopped.", "Beendet."))
     return 0
 
 
@@ -183,14 +188,16 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout = sys.stderr = open(logs / "console.log", "w", encoding="utf-8", buffering=1)
     if listening(port):                              # started a second time: show the one that runs
         if not ours(port):
-            tell(f"Port {port} is used by another program, so the app cannot start. End that program, "
-                 f"or set another port in {config_path}.")
+            tell(say(f"Port {port} is used by another program, so the app cannot start. End that program, "
+                     f"or set another port in {config_path}.",
+                     f"Port {port} ist von einem anderen Programm belegt, daher kann die App nicht starten. Beende das "
+                     f"Programm oder stelle in {config_path} einen anderen Port ein."))
             return 1
         if not args.no_browser:
             webbrowser.open(url)
         return 0
     if not (data / "htpasswd").exists():
-        tell("No password yet: start the app with AVSwitch.exe.")
+        tell(say("No password yet: start the app with AVSwitch.exe.", "Noch kein Passwort: starte die App mit AVSwitch.exe."))
         return 1
     (data / "stop").unlink(missing_ok=True)
     # vendor names: a list the user put into the data folder, else the one that came with the app
@@ -208,14 +215,14 @@ def main(argv: list[str] | None = None) -> int:
         threading.Thread(target=stop_when_asked, args=(data / "stop",), daemon=True).start()
         if not args.no_browser:
             threading.Thread(target=open_when_up, args=(url, port), daemon=True).start()
-        print(f"Open {url}")
+        print(say(f"Open {url}", f"Öffne {url}"))
         return cli.cmd_serve(cfg, argparse.Namespace(config=str(config_path), log_file=None,
                                                      log_level="info", allowed_hosts=HOSTS))
     except KeyboardInterrupt:                        # the server has shut down and passes Ctrl+C on
         return 0
     except Exception as exc:
         logging.getLogger("switch_overview").exception("the app stopped with an error")
-        tell(f"The app stopped with an error:\n{exc}\n\nDetails: {logs / 'app.log'}")
+        tell(say("The app stopped with an error:", "Die App wurde mit einem Fehler beendet:") + f"\n{exc}\n\nDetails: {logs / 'app.log'}")
         return 1
 
 if __name__ == "__main__":

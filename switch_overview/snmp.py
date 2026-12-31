@@ -22,6 +22,7 @@ from pysnmp.hlapi.v3arch.asyncio import (
     UdpTransportTarget, UsmUserData, bulk_walk_cmd, get_cmd, next_cmd,
 )
 
+from . import goreader
 from .config import SwitchCfg
 from .models import detect_model, port_media
 
@@ -266,6 +267,11 @@ class Session:
             timeout=self.sw.snmp.timeout, retries=self.sw.snmp.retries)
 
     async def get(self, oids: list[str]) -> dict[str, Any]:
+        if goreader.PROGRAM:
+            answer = await goreader.ask(self.sw, "get", oids)
+            if answer["status"]:
+                raise ConnectionError(answer["status"])
+            return dict(answer["binds"])
         err, status, _idx, binds = await get_cmd(
             engine(self.engine_key), self.auth, self.target, ContextData(),
             *[ObjectType(ObjectIdentity(o)) for o in oids])
@@ -277,6 +283,12 @@ class Session:
 
     async def after(self, oid: str) -> str | None:
         """The next OID the switch has after this one (for jumping over a subtree), None at the end of the MIB."""
+        if goreader.PROGRAM:
+            try:
+                answer = await goreader.ask(self.sw, "next", [oid])
+            except ConnectionError:
+                return None
+            return answer["binds"][0][0] if answer["binds"] and not answer["status"] else None
         err, status, _idx, binds = await next_cmd(
             engine(self.engine_key), self.auth, self.target, ContextData(), ObjectType(ObjectIdentity(oid)))
         if err or status or not binds:
@@ -295,6 +307,12 @@ class Session:
         return out
 
     async def _walk(self, base: str, limit: int | None) -> dict[str, Any]:
+        if goreader.PROGRAM:
+            answer = await goreader.ask(self.sw, "walk", [base], limit or 0)
+            self.requests += answer["requests"]
+            if answer["status"]:
+                log.debug("%s: walk %s: %s", self.sw.id, base, answer["status"])
+            return dict(answer["binds"])
         out: dict[str, Any] = {}
         prefix = base + "."
         async for err, status, _idx, binds in bulk_walk_cmd(

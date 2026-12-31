@@ -330,7 +330,7 @@ const MAKER_COLUMNS = [
   ["switches", "Switches", 8, (r) => String(r.switches), (r) => r.switches],
   ["sites", "Sites", 24, (r) => r.sites.join(", ")],
   ["vlans", "VLANs", 18, (r) => r.vlans.join(", "), (r) => r.vlans[0] ?? 99999],
-  ["seen", "Last seen", 12, (r) => (r.seen ? new Date(r.seen * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "now"), (r) => r.seen || Infinity],
+  ["seen", "Last seen", 12, (r) => (r.seen ? new Date(r.seen * 1000).toLocaleString(DATE_LOCALE, { dateStyle: "short", timeStyle: "short" }) : "now"), (r) => r.seen || Infinity],
 ];
 
 function makerList(data, by, here) {
@@ -386,7 +386,7 @@ function makerList(data, by, here) {
       el("td", {}, tick(`Select ${r.name}`, makerView.picked.has(r.name), (on) => { if (on) makerView.picked.add(r.name); else makerView.picked.delete(r.name); })),
       ...columns().map(([k, , , get]) => el("td", { class: k === "count" || k === "switches" ? "num" : "", translate: "no" },
         k === "name" ? el("a", { class: "nlink", href: here("=" + r.name, by) }, by === "neighbour" ? "" : vendorIcon(r.name), r.name) : get(r))),
-      el("td", {}, el("button", { type: "button", class: "btn light", "aria-label": `${away ? "Show" : "Hide"} ${r.name}`,
+      el("td", {}, el("button", { type: "button", class: "btn light", "aria-label": said(away ? "Show {}" : "Hide {}", r.name),
         onclick: () => setHidden([r.name], !away) }, away ? "Show" : "Hide")));
   };
   const draw = () => {

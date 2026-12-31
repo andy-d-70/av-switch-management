@@ -182,6 +182,8 @@ def build(out: Path) -> None:
     for f in STATIC.iterdir():
         if f.suffix in (".js", ".css"):
             shutil.copy(f, out / "static" / f.name)
+    for folder in ("flags", "languages"):
+        shutil.copytree(STATIC / folder, out / "static" / folder, dirs_exist_ok=True)
     shutil.copy(ROOT / "tools" / "demo.js", out / "static" / "demo.js")
     data = json.dumps({"built": time.time(), "answers": answers}, separators=(",", ":"))
     (out / "static" / "demo-data.js").write_text(f"window.DEMO = {data};\n")

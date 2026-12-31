@@ -17,6 +17,8 @@ class DemoSiteTest(unittest.TestCase):
                            capture_output=True, timeout=90)
             html = (Path(out) / "index.html").read_text()
             self.assertNotIn('"/static/', html)
+            for name in ("languages/de.json", "flags/de.svg"):           # the language can be switched in the demo
+                self.assertTrue((Path(out) / "static" / name).is_file(), name)
             self.assertLess(html.index("static/demo.js"), html.index("static/app.js"))
             for name in html.split('src="')[1:]:
                 self.assertTrue((Path(out) / name.split('"')[0]).is_file(), name)

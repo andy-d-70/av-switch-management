@@ -21,7 +21,7 @@ const secTable = (head, rows, empty) => rows.length
   : el("p", { class: "muted empty" }, empty);
 const secList = (items, none) => (items.length ? items.map((ip, i) => el("code", { class: i ? "ml8" : "" }, ip)) : [el("span", { class: "muted" }, none)]);
 const secRow = (label, ...value) => el("div", { class: "card-row" }, el("span", { class: "muted" }, label), el("span", {}, ...value));
-const secWhen = (t) => new Date(t * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+const secWhen = (t) => new Date(t * 1000).toLocaleString(DATE_LOCALE, { dateStyle: "short", timeStyle: "short" });
 
 function networkCard(d) {
   return el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, "Network access"),

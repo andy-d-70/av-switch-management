@@ -3,10 +3,17 @@
 // entry stays English. Device names and other data are not in the files, so they stay as they are.
 "use strict";
 
-const LANGUAGES = ["en", "de"];
+// every language there is a file for: its own name and its flag (static/flags/<code>.svg)
+const LANGUAGE_NAMES = { en: ["English", "gb"], de: ["Deutsch", "de"] };
+const LANGUAGES = Object.keys(LANGUAGE_NAMES);
 const LANG = (() => {
   try { const l = localStorage.getItem("lang"); return LANGUAGES.includes(l) ? l : "en"; } catch { return "en"; }
 })();
+// dates and times follow the chosen language; in English the browser's own habits stay
+const DATE_LOCALE = LANG === "en" ? [] : LANG;
+
+// a text with a name in it ("Fold {}"): the name may be anything, so the page cannot tell it from a text
+const said = (template, name) => ((typeof window !== "undefined" && window.translated) || String)(template).replace("{}", () => name);
 
 // -> function(text) giving the translation, or the text itself
 function translator(entries) {
@@ -14,7 +21,8 @@ function translator(entries) {
   const letters = (s) => (s.match(/\p{L}/gu) || []).length;
   for (const [english, other] of Object.entries(entries)) {
     if (english === other) continue;
-    if (!english.includes("{}")) { exact.set(english, other); continue; }
+    exact.set(english, other);                                  // also a text with {} asked for as it is, see said()
+    if (!english.includes("{}")) continue;
     const parts = english.split("{}");
     const weight = letters(parts.join(""));
     if (!weight) continue;
@@ -58,9 +66,17 @@ function translator(entries) {
 if (LANG !== "en" && typeof document !== "undefined") {
   document.documentElement.lang = LANG;
   const version = (/\?.*$/.exec(document.currentScript?.src || "") || [""])[0];
-  fetch(`/static/languages/${LANG}.json${version}`).then((r) => (r.ok ? r.json() : {})).then((entries) => {
+  fetch(`static/languages/${LANG}.json${version}`).then((r) => (r.ok ? r.json() : {})).then((entries) => {
     const tr = translator(entries);
     window.translated = tr;                                   // for a text built out of parts
+    for (const name of ["alert", "confirm", "prompt"]) {      // the browser's own windows are not part of the page
+      const plain = window[name].bind(window);
+      window[name] = (message, ...rest) => {             // the whole message if it is known, else line by line
+        const text = String(message), whole = tr(text);
+        const shown = whole !== text ? whole : text.split("\n").map(tr).join("\n");
+        return plain(shown, ...rest);
+      };
+    }
     const ATTRS = ["title", "placeholder", "aria-label"];
     const kept = (node) => !!node.closest?.("[translate=no], script, style, textarea");
     const text = (node) => {
@@ -88,9 +104,6 @@ if (LANG !== "en" && typeof document !== "undefined") {
       }
     }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
     walk(document.body);
-    const ask = window.confirm.bind(window), tell = window.alert.bind(window);
-    window.confirm = (m) => ask(tr(String(m)));
-    window.alert = (m) => tell(tr(String(m)));
   }).catch(() => {});                                           // no file: English
 }
 

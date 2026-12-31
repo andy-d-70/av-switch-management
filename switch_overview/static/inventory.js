@@ -3,7 +3,7 @@
 
 const invUptime = (s) => (s === null || s === undefined ? "" : s >= 86400 ? `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h`
   : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`);
-const invSeen = (ts) => (ts ? new Date(ts * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "");
+const invSeen = (ts) => (ts ? new Date(ts * 1000).toLocaleString(DATE_LOCALE, { dateStyle: "short", timeStyle: "short" }) : "");
 
 // [key, head, width on paper, text of a row, sort value (default: the text)]
 const INV_COLUMNS = [
@@ -135,7 +135,7 @@ function renderInventory(data) {
       el("td", {}, tick(`Select ${s.name}`, invView.picked.has(s.id), (on) => { if (on) invView.picked.add(s.id); else invView.picked.delete(s.id); })),
       ...columns().map(([k, , , get]) => (k === "comment" ? commentOf(s) : el("td", { class: k === "mac" || k === "serial" ? "mono" : "" },
         k === "name" ? el("a", { class: "nlink", href: `#/switch/${encodeURIComponent(s.id)}` }, s.name) : get(s)))),
-    el("td", {}, el("button", { type: "button", class: "btn light", "aria-label": `${hidden ? "Show" : "Hide"} ${s.name}`,
+    el("td", {}, el("button", { type: "button", class: "btn light", "aria-label": said(hidden ? "Show {}" : "Hide {}", s.name),
       onclick: () => setHidden([s.id], !hidden) }, hidden ? "Show" : "Hide")));
   };
   const draw = () => {

@@ -202,7 +202,7 @@ function switchEventsCard(sw, mark, shown = () => {}) {
     const now = Date.now() / 1000, day = data.events.filter((e) => now - e.last_at < 86400);
     for (const e of day) if (e.port && now - e.last_at < 600) mark(e.port, EVENT_KINDS[e.kind] || e.kind);
     if (!day.length) return;
-    const when = (t) => new Date(t * 1000).toLocaleString(document.documentElement.lang || undefined);
+    const when = (t) => new Date(t * 1000).toLocaleString(DATE_LOCALE);
     card.append(el("div", { class: "card-head" }, el("h2", {}, "Events of this switch"), el("span", { class: "muted" }, "last 24 hours")),
       el("table", { class: "ports" },
         el("thead", {}, el("tr", {}, ...["Time", "Port", "What", "Times"].map((h) => el("th", {}, h)))),
@@ -219,7 +219,7 @@ function switchEventsCard(sw, mark, shown = () => {}) {
 }
 
 function renderEvents(data, switchName = "") {
-  const when = (t) => new Date(t * 1000).toLocaleString(document.documentElement.lang || undefined);
+  const when = (t) => new Date(t * 1000).toLocaleString(DATE_LOCALE);
   const table = data.events.length ? el("table", { class: "ports" },
     el("thead", {}, el("tr", {}, ...["Time", "Switch", "Port", "What", "Times"].map((h) => el("th", {}, h)))),
     el("tbody", {}, ...data.events.map((e) => el("tr", {},

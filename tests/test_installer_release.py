@@ -52,6 +52,12 @@ class ReleaseOfferTest(unittest.TestCase):
         if tag.startswith("v"):
             self.git(self.origin, "tag", tag)
 
+    def test_a_restore_is_not_asked_whether_to_go_on(self):
+        out = subprocess.run(["bash", "-c", "restore=/tmp/a.enc\n" + SCRIPT, "-", str(self.app), "1", ""],
+                             input="", env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertIn("CONTINUED", out.stdout, out.stderr)
+        self.assertNotIn("Stopped", out.stdout)
+
     def offer(self, answer="", interactive=1, want=""):
         return subprocess.run(["bash", "-c", SCRIPT, "-", str(self.app), str(interactive), want],
                               input=answer, env=self.env, capture_output=True, text=True, timeout=60)

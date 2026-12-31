@@ -12,7 +12,7 @@ patched where. In an AV network the question is usually "what is on that port, a
 dark?" This answers it in the browser, without a login on each switch. Small footprint: a modest VM
 is enough. No Docker, never runs as root. English and German.
 
-> **Status: BETA 0.3.2. Well tested on Debian 13.** [What has been verified on real hardware](#tested-on-real-hardware).
+> **Status: BETA 0.3.3. Well tested on Debian 13.** [What has been verified on real hardware](#tested-on-real-hardware).
 
 Formerly *Switch Overview*; folders, the service and the commands keep the name `switch-overview` for now.
 
@@ -176,12 +176,13 @@ NETGEAR AV Line switches:
 ## Requirements
 
 - Debian 13 (well tested); Debian 12 and Ubuntu Server should work. Python 3.11+, `python3-venv`
+- Go 1.24 or newer for the fast SNMP reader (`install.sh` installs it from the distribution; without it Python reads)
 - SNMP v2c or v3 read access from the server to the switches
 - Optional: TCP 4443 from the server to the switches, for the API user
 
 ## Windows portable app (beta)
 
-The same app on one Windows PC (64 bit), without installation, reachable from that PC only. **[Download the Windows zip (0.3.2-beta)](https://github.com/andy-d-70/av-switch-management/releases/download/v0.3.2-beta/AVSwitch-0.3.2-beta-windows-x64.zip)** ([checksum and release notes](https://github.com/andy-d-70/av-switch-management/releases/tag/v0.3.2-beta)), unpack it on the PC and start `AVSwitch.exe` (tray icon). Or build the zip yourself on Linux with `python3 tools/build_windows.py` (needs Go). It offers to install or update in `%LOCALAPPDATA%\AVSwitch` (no administrator rights; data is kept), or runs from the unpacked folder. The program is not signed, so Windows may warn. Its data, including switch credentials, is in the `data` folder next to it; anyone who can copy that folder has them, so use an encrypted disk and delete it when done. Passwords may be as short as 4 characters (a server asks for 14 unless set otherwise) and the one-time password is optional. It has the switch functions, without the server features (users and roles, mail, syslog and trap receivers, HTTPS, the built-in update). Vendor names come from the same list as on a Linux server. *Admin > Backup and import* exports the setup to one encrypted file and imports it into the next installation (a server's backup can be imported too), and keeps backups in a folder.
+The same app on one Windows PC (64 bit), without installation, reachable from that PC only. **[Download the Windows zip (0.3.3-beta)](https://github.com/andy-d-70/av-switch-management/releases/download/v0.3.3-beta/AVSwitch-0.3.3-beta-windows-x64.zip)** ([checksum and release notes](https://github.com/andy-d-70/av-switch-management/releases/tag/v0.3.3-beta)), unpack it on the PC and start `AVSwitch.exe` (tray icon). Or build the zip yourself on Linux with `python3 tools/build_windows.py` (needs Go). It offers to install or update in `%LOCALAPPDATA%\AVSwitch` (no administrator rights; data is kept), or runs from the unpacked folder. The program is not signed, so Windows may warn. Its data, including switch credentials, is in the `data` folder next to it; anyone who can copy that folder has them, so use an encrypted disk and delete it when done. Passwords may be as short as 4 characters (a server asks for 14 unless set otherwise) and the one-time password is optional. It has the switch functions, without the server features (users and roles, mail, syslog and trap receivers, HTTPS, the built-in update). Vendor names come from the same list as on a Linux server. *Admin > Backup and import* exports the setup to one encrypted file and imports it into the next installation (a server's backup can be imported too), and keeps backups in a folder.
 
 ## Demo
 

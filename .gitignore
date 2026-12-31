@@ -31,3 +31,6 @@ dist/
 *-mibs.zip
 mibs/
 backups/
+
+# built programs
+bin/

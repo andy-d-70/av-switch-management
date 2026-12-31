@@ -158,6 +158,7 @@
     if (url === "/api/login-page" && method === "GET") return reply(answers[url]);
     if (!loggedIn) return reply({ detail: "login required" }, 401);
     if (url === "/api/session") return reply({ ok: true });
+    if (url === "/api/me/language") return reply({ ok: true });      // the page keeps the choice in the browser
     const sent = opts.body ? JSON.parse(opts.body) : {};
     const made = simulate(method, String(url), sent)
       || (method === "POST" ? alarms(String(url), sent) || messages(String(url), sent) || addFound(String(url), sent) : null);

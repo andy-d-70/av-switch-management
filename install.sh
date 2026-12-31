@@ -520,7 +520,8 @@ offer_release() {
     elif ((!${#tags[@]} && !dev)); then
         echo "installed: ${here:-unknown} - there is nothing newer"
         # a first installation goes on: there is nothing installed to leave as it is
-        if [[ ! -e $CONFIG ]] || cmp -s "$CONFIG" "$APP_DIR/config.example.yaml"; then return 0; fi
+        # nor is a restore asked whether to go on: it was asked for, and it asks itself before replacing anything
+        if [[ -n ${restore-} || ! -e $CONFIG ]] || cmp -s "$CONFIG" "$APP_DIR/config.example.yaml"; then return 0; fi
         ask choice "Run the installation checks anyway (y/N)" "n"
         [[ $choice =~ ^[yYjJ] ]] || { echo "Stopped, nothing was changed."; exit 0; }
         return 0
@@ -622,7 +623,7 @@ only_a_clone() {
     local changes unpushed
     changes=$(git -C "$APP_DIR" status --porcelain --ignored 2>/dev/null) || return 1
     unpushed=$(git -C "$APP_DIR" log --branches --not --remotes --oneline 2>/dev/null) || return 1
-    changes=$(grep -vE '^!! (venv/|(.*/)?__pycache__/)$' <<<"$changes" || true)
+    changes=$(grep -vE '^!! (venv/|bin/|(.*/)?__pycache__/)$' <<<"$changes" || true)
     [[ -z $changes && -z $unpushed ]]
 }
 
@@ -742,7 +743,12 @@ open_backup_file() {
     chmod 750 "$restore_work"
     chmod 640 "$restore_work/backup.enc"
     if ! app "$config" --log-level error backup extract "$@" "$restore_work/backup.enc" "$restore_work/out/files"; then
-        die "NOT RESTORED: the backup cannot be opened (see above); nothing was changed"
+        # this server's own password was tried: the backup of another server has another one
+        [[ " $* " != *" --ask "* ]] && ((interactive)) || die "NOT RESTORED: the backup cannot be opened (see above); nothing was changed"
+        echo "Enter the password this backup was made with."
+        rm -rf -- "$restore_work/out/files"
+        app "$config" --log-level error backup extract "$@" --ask "$restore_work/backup.enc" "$restore_work/out/files" \
+            || die "NOT RESTORED: the backup cannot be opened (see above); nothing was changed"
     fi
     chown -R root:root "$restore_work"       # from here on only root can change what is copied
     [[ -z $(find "$restore_work" -type l) ]] || die "NOT RESTORED: a link in the unpacked backup; nothing was changed"
@@ -1439,10 +1445,25 @@ failed() {
     die "NOT RUNNING: $*"
 }
 
+# the SNMP reader is compiled here from tools/snmpreader; without it Python reads the switches, only slower
+step "SNMP reader (compiled on this server)"
+reader=$APP_DIR/bin/snmp-reader
+unset SWITCH_OVERVIEW_GOSNMP
+bash tools/build_reader.sh --install-go || echo "WARNING: the switches are read by Python, which needs more CPU. Run install.sh again to retry."
+if [[ -x $reader ]]; then
+    if as_user "$reader" </dev/null; then
+        export SWITCH_OVERVIEW_GOSNMP=$reader    # pm2 takes it from this script
+        echo "used for reading the switches"
+    else
+        echo "WARNING: $reader does not run on this machine; the switches are read by Python."
+    fi
+fi
+
 step "Start with $mode"
 if [[ $mode == systemd ]]; then
     unit_file=/etc/systemd/system/$UNIT.service
     sed -e "s/^User=.*/User=$SVC_USER/" -e "s/^Group=.*/Group=$SVC_GROUP/" "deploy/$UNIT.service" >"$unit_file"
+    [[ -z ${SWITCH_OVERVIEW_GOSNMP-} ]] || sed -i "/^\[Service\]$/a Environment=SWITCH_OVERVIEW_GOSNMP=$SWITCH_OVERVIEW_GOSNMP" "$unit_file"
     chmod 644 "$unit_file"
     systemctl daemon-reload
     systemctl enable "$UNIT"

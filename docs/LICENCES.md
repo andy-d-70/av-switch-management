@@ -42,6 +42,13 @@ folder. On Linux the packages are fetched at installation and carry their licenc
 - Microsoft Visual C++ runtime and Microsoft Distributable Code: Microsoft's terms, see below
 - IEEE OUI public listing (vendor names), from Debian's package ieee-data: public domain
 
+## SNMP reader (Linux, compiled on your server by install.sh)
+
+- gosnmp 1.47.0: BSD-2-Clause, with parts from the Go authors under BSD-3-Clause
+- Go runtime and standard library: BSD-3-Clause
+
+The compiler is the distribution's Go package. tools/build_reader.sh puts the licence texts next to the program, in bin/.
+
 ## Used on a Linux server, installed by the system and not passed on by this project
 
 - python3, apache2-utils, openssl, logrotate, ieee-data: from Debian or Ubuntu, each under its own licence (logrotate is

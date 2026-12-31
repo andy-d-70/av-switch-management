@@ -7,6 +7,20 @@ exactly as its version (e.g. `0.1.5-beta`): the program opens the section of the
 Under it, a line `Released: 2026-12-09` gives the date shown next to the version.
 Notes for what is not released yet go under `Unreleased`; rename it to the version at the release.
 
+## 0.3.3-beta
+Released: 2026-12-31
+
+### Faster reading of switches (Linux)
+The part that reads the switches is rewritten in Go. One poll of a 10 port switch with SNMPv3, on a small virtual
+machine with 2 cores: 0.17 s of processor time instead of 1.56 s, about 9 times less (median of 5). The poll itself takes
+as long as before, about 6 s, because the switch sets the pace. `install.sh` compiles it on your
+server: the first update installs the distribution's Go package (about 250 MB of disk) and takes a minute or two longer.
+It needs `proxy.golang.org` and `sum.golang.org`; where it cannot be built, the app reads the switches as before.
+
+### Languages
+German is complete, and the language list in the account menu shows a flag for each language. More languages are coming
+soon.
+
 ## 0.3.2-beta
 Released: 2026-12-30
 
