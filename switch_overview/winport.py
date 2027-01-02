@@ -12,13 +12,24 @@ if WINDOWS:
     import msvcrt
 else:
     import fcntl
-LANGUAGES = ("en", "de")
+LANGUAGES = ("en", "de", "es", "it", "pt-BR", "pt-PT", "zh-CN",
+             "fr", "vi", "nl", "pl", "ja", "ko")
 language_file: Path | None = None          # portable app: the chosen language; no file: that of Windows
+
+
+def windows_language(lang_id: int) -> str:
+    """The app's language for a Windows language id; English for those it does not have."""
+    if lang_id & 0x3FF == 0x16:                      # Portuguese: 0x0416 is Brazil
+        return "pt-BR" if lang_id == 0x0416 else "pt-PT"
+    if lang_id & 0x3FF == 0x04:                      # Chinese: only the simplified script (China, Singapore)
+        return "zh-CN" if lang_id in (0x0804, 0x1004) else "en"
+    return {0x07: "de", 0x0A: "es", 0x10: "it", 0x0C: "fr", 0x2A: "vi", 0x13: "nl", 0x15: "pl", 0x11: "ja",
+            0x12: "ko"}.get(lang_id & 0x3FF, "en")
 
 
 def system_language() -> str:
     if WINDOWS:
-        return "de" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x07 else "en"
+        return windows_language(ctypes.windll.kernel32.GetUserDefaultUILanguage())
     return "en"
 
 

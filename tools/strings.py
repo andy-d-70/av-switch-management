@@ -187,6 +187,30 @@ def advice_texts():
                 yield from (line for line in text.split("\n") if re.search(r"[A-Za-z]{2}", line.replace("{}", "")))
 
 
+# reasons that reach the page as the server wrote them: raised errors, job texts, results
+RAISED = {"note", "say", "fail", "stop", "warn"}
+REASON_KEYS = ("text", "why", "detail", "reason")
+
+
+def reasons():
+    for path in sorted(ROOT.glob("*.py")):
+        if path.name == "winapp.py":                      # says its texts itself, in the language of Windows
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            args = []
+            if isinstance(node, ast.Call):
+                name = getattr(node.func, "id", None) or getattr(node.func, "attr", None) or ""
+                if name in RAISED or name.endswith(("Error", "Refused")):
+                    args = node.args[:1]
+                args += [k.value for k in node.keywords if k.arg in REASON_KEYS]
+            elif isinstance(node, ast.Dict):
+                args = [v for k, v in zip(node.keys, node.values) if getattr(k, "value", None) in REASON_KEYS]
+            for arg in args:
+                for text in shown(arg):
+                    if re.search(r"[A-Za-z]{3,} [A-Za-z]{2,}", text.replace("{}", "")):
+                        yield from (line for line in text.split("\n") if line.strip())
+
+
 # texts the reading above cannot see: single lower-case words and values that come from the server
 MORE = (
     "Demo with made-up data - switch actions are simulated, nothing is saved.",
@@ -246,6 +270,7 @@ def collect() -> list[str]:
         texts.update(t for t in page.found if is_text(t))
     texts.update(t for t in server_messages() if is_text(t))
     texts.update(advice_texts())
+    texts.update(reasons())
     return sorted({" ".join(t.split()) for t in texts}, key=lambda t: (t.casefold(), t))
 
 

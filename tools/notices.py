@@ -35,7 +35,7 @@ CPYTHON = {"python.exe", "pythonw.exe", "python3.dll", "python313.dll", "pyexpat
                                  "overlapped", "queue", "socket", "sqlite3", "ssl", "uuid", "wmi", "zoneinfo")}
 MICROSOFT = {"vcruntime140.dll", "vcruntime140_1.dll"}                     # terms: python/LICENSE.txt and README.txt
 WHEELS = {"_bcrypt.pyd", "_cffi_backend.pyd", "_yaml.pyd", "_rust.pyd", "_pydantic_core.pyd"}
-OURS = {"AVSwitch.exe"}                                                     # Go: app/LICENSE-GO.txt
+OURS = {"AVSwitch.exe", "snmp-reader.exe"}              # Go: app/LICENSE-GO.txt, gosnmp: app/LICENSE-gosnmp.txt
 NAMES = ("licen", "copying", "copyright", "notice", "unlicense")
 RUST = "1.90.0"
 # the full text of a copyleft licence: its heading. A mention in a permissive licence's history does not count.

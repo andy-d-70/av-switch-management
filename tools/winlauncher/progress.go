@@ -30,9 +30,9 @@ var (
 
 func init() {
 	languageID := syscall.NewLazyDLL("kernel32.dll").NewProc("GetUserDefaultUILanguage")
-	systemGerman = func() bool {
+	systemLanguage = func() string {
 		id, _, _ := languageID.Call()
-		return id&0x3ff == 0x07
+		return windowsLanguage(uint16(id))
 	}
 }
 

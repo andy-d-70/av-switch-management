@@ -10,7 +10,9 @@ restart, Locate and Dark mode are simulated; acknowledge the alarms, write an an
 The control desk for NETGEAR AV Line switches: every site, switch and port at hand, and which VLAN is
 patched where. In an AV network the question is usually "what is on that port, and why is that camera
 dark?" This answers it in the browser, without a login on each switch. Small footprint: a modest VM
-is enough. No Docker, never runs as root. English and German.
+is enough. No Docker, never runs as root. English, German, Spanish, French, Italian, Dutch, Polish,
+Portuguese (Brazil and Portugal), Vietnamese, Japanese, Korean and Chinese (Simplified); native speakers are
+asked to check the translations.
 
 > **Status: BETA 0.3.3. Well tested on Debian 13.** [What has been verified on real hardware](#tested-on-real-hardware).
 

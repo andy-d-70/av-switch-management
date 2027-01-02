@@ -4,7 +4,9 @@
 "use strict";
 
 // every language there is a file for: its own name and its flag (static/flags/<code>.svg)
-const LANGUAGE_NAMES = { en: ["English", "gb"], de: ["Deutsch", "de"] };
+const LANGUAGE_NAMES = { en: ["English", "gb"], de: ["Deutsch", "de"], es: ["Español", "es"], it: ["Italiano", "it"],
+  "pt-BR": ["Português (Brasil)", "br"], "pt-PT": ["Português (Portugal)", "pt"], "zh-CN": ["简体中文", "cn"],
+  fr: ["Français", "fr"], vi: ["Tiếng Việt", "vn"], nl: ["Nederlands", "nl"], pl: ["Polski", "pl"], ja: ["日本語", "jp"], ko: ["한국어", "kr"] };
 const LANGUAGES = Object.keys(LANGUAGE_NAMES);
 const LANG = (() => {
   try { const l = localStorage.getItem("lang"); return LANGUAGES.includes(l) ? l : "en"; } catch { return "en"; }

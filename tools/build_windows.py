@@ -156,35 +156,64 @@ def pack(archive: dict[str, bytes]) -> bytes:
     return out.getvalue()
 
 
+# The compiler of the two programs in the zip: not older than this (older standard libraries have known holes)
+GO = os.environ.get("GO", "go")
+GO_MIN = (1, 26)
+
+
+def go_run(*args: str, cwd: Path | None = None) -> str:
+    env = {**os.environ, "GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0", "GOFLAGS": "-mod=readonly",
+           "GOTOOLCHAIN": "local", "GOWORK": "off"}
+    return subprocess.run([GO, *args], cwd=cwd, check=True, capture_output=True, text=True, env=env).stdout.strip()
+
+
+def check_go() -> None:
+    found = go_run("env", "GOVERSION").removeprefix("go")
+    if tuple(int(x) for x in found.split(".")[:2]) < GO_MIN:
+        sys.exit(f"not built: Go {GO_MIN[0]}.{GO_MIN[1]} or newer is needed, {GO} is {found}; set GO=/path/to/bin/go")
+
+
+def reader() -> tuple[bytes, str]:
+    """The SNMP reader from tools/snmpreader -> (the program, the licence of the library in it). The library's source
+    is checked against go.sum."""
+    source = ROOT / "tools" / "snmpreader"
+    go_run("mod", "download", cwd=source)
+    go_run("mod", "verify", cwd=source)
+    with tempfile.TemporaryDirectory() as tmp:
+        program = Path(tmp, "snmp-reader.exe")
+        go_run("build", "-trimpath", "-ldflags=-s -w", "-o", str(program), ".", cwd=source)
+        library = Path(go_run("list", "-m", "-f", "{{.Dir}}", "github.com/gosnmp/gosnmp", cwd=source))
+        return program.read_bytes(), (library / "LICENSE").read_text(encoding="utf-8")
+
+
 def launcher() -> bytes:
-    """AVSwitch.exe, built with the local Go (standard library only) from tools/winlauncher."""
+    """AVSwitch.exe, built with Go (standard library only) from tools/winlauncher."""
     sys.path.insert(0, str(ROOT / "tools" / "winlauncher"))
     import icon
     with tempfile.TemporaryDirectory() as tmp:
-        for name in ("main.go", "progress.go", "install.go", "lang.go", "go.mod"):
+        for name in ("main.go", "progress.go", "install.go", "lang.go", "choose.go", "go.mod"):
             shutil.copy(ROOT / "tools" / "winlauncher" / name, tmp)
         Path(tmp, "icon_windows_amd64.syso").write_bytes(icon.syso())
-        subprocess.run(["go", "build", "-trimpath", "-ldflags=-H=windowsgui -s -w", "-o", "AVSwitch.exe", "."], cwd=tmp,
-                       check=True, env={**os.environ, "GOOS": "windows", "GOARCH": "amd64", "CGO_ENABLED": "0",
-                                        "GOFLAGS": "-mod=mod", "GOPROXY": "off"})
+        go_run("build", "-trimpath", "-ldflags=-H=windowsgui -s -w", "-o", "AVSwitch.exe", ".", cwd=Path(tmp))
         return Path(tmp, "AVSwitch.exe").read_bytes()
 
 
 def go_license() -> str:
     """The notice of the Go that builds AVSwitch.exe, taken from that installation (Go's own file, or Debian's)."""
-    root = subprocess.run(["go", "env", "GOROOT"], check=True, capture_output=True, text=True).stdout.strip()
+    root = go_run("env", "GOROOT")
     own, debian = Path(root, "LICENSE"), Path("/usr/share/doc/golang-go/copyright")
     if own.exists():
         text = own.read_text(encoding="utf-8")
     else:
         part = debian.read_text(encoding="utf-8").split("License: Go\n Copyright")[1].split("SUCH DAMAGE.")[0]
         text = "\n".join("" if line == " ." else line[1:] for line in ("  Copyright" + part + "SUCH DAMAGE.").split("\n")) + "\n"
-    return "AVSwitch.exe is built with Go and contains its runtime and standard library.\n\n" + text.lstrip()
+    return "AVSwitch.exe and app/snmp-reader.exe are built with Go and contain its runtime and standard library.\n\n" + text.lstrip()
 
 
 def main() -> int:
     if sys.version_info[:2] != tuple(int(x) for x in PYTHON.split(".")[:2]):
         sys.exit(f"not built: the files are compiled here, so this needs Python {PYTHON.rsplit('.', 1)[0]} like the app")
+    check_go()
     cache = OUT / "cache"
     wheels = cache / f"wheels-{PYTHON}"
     shutil.rmtree(wheels, ignore_errors=True)      # a wheel of an older version must not get into the zip
@@ -240,6 +269,9 @@ def main() -> int:
                 put(f"app/{beside(f)}", compiled(data, f))
         put("app/oui.txt", vendors)
         put("AVSwitch.exe", launcher())
+        program, library_license = reader()
+        put("app/snmp-reader.exe", program)
+        put("app/LICENSE-gosnmp.txt", library_license)
         put("app/LICENSE-GO.txt", go_license())      # in app/, so that it is installed too
         put("app/THIRD-PARTY-NOTICES.txt", third_party)
         put("app/BUILD", f"{__version__} {stamp.hexdigest()[:12]}\n")

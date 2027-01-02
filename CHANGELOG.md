@@ -4,9 +4,16 @@ Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 
 ## Unreleased
 
++ Spanish, French, Italian, Dutch, Polish, Portuguese, Vietnamese, Japanese, Korean and Chinese (Simplified)
++ Windows: installing and upgrading ask for the language
 - The Refresh button in the top bar checks the access lights of a switch page too
+- Front panel: its buttons are no longer cut off
+- Live view updates the access lights of a switch page
+- install.sh: restoring after a purge no longer warns about permissions
+- German: the reasons the server gives are translated too
 ~ Windows: installing and updating is much faster
 ~ "Updating switch" is shown in the top bar; the page no longer moves when it goes
+~ Windows: the app reads the switches with the Go reader too
 
 ## 0.3.3-beta (2026-12-31)
 

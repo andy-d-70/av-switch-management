@@ -29,7 +29,7 @@ const (
 	mfString, mfGrayed, mfSeparator     = 0x0000, 0x0001, 0x0800
 	idOpen, idToggle, idRestart, idQuit = 1, 2, 3, 4
 	idInfo                              = 5
-	idEnglish, idGerman                 = 6 + 100, 7 + 100
+	idLanguage                          = 100 // + the place in languages
 	mfChecked, mfPopup                  = 0x0008, 0x0010
 	idYes, idNo                         = 6, 7
 	createNewConsole, createNoWindow    = 0x00000010, 0x08000000
@@ -204,6 +204,7 @@ func offerInstall() bool {
 		percent(90)
 		say(tr("Creating the start menu entry …"))
 		shortcut(filepath.Join(target, "AVSwitch.exe"))
+		keepLanguage(target, buildOf(target))
 		percent(93)
 		say(tr("Starting …"))
 		if startErr = exec.Command(filepath.Join(target, "AVSwitch.exe")).Start(); startErr == nil {
@@ -405,15 +406,15 @@ func menu(wnd uintptr) {
 	appendMenu.Call(m, mfString, idToggle, ptr(toggle))
 	appendMenu.Call(m, restart, idRestart, ptr(tr("Restart")))
 	appendMenu.Call(m, mfSeparator, 0, 0)
-	languages, _, _ := createMenu.Call() // the names of languages are not translated
-	for i, l := range []struct{ code, name string }{{"en", "English"}, {"de", "Deutsch"}} {
+	choice, _, _ := createMenu.Call() // the names of languages are not translated
+	for i, l := range languages {
 		flags := uintptr(mfString)
 		if language(home) == l.code {
 			flags |= mfChecked
 		}
-		appendMenu.Call(languages, flags, uintptr(idEnglish+i), ptr(l.name))
+		appendMenu.Call(choice, flags, uintptr(idLanguage+i), ptr(l.name))
 	}
-	appendMenu.Call(m, mfPopup, languages, ptr(tr("Language")))
+	appendMenu.Call(m, mfPopup, choice, ptr(tr("Language")))
 	appendMenu.Call(m, mfString, idInfo, ptr(tr("Info")))
 	appendMenu.Call(m, mfString, idQuit, ptr(tr("Quit")))
 	var at struct{ x, y int32 }
@@ -445,9 +446,6 @@ func proc(wnd, msg, wParam, lParam uintptr) uintptr {
 			}
 		case idRestart:
 			act(func() { stop(); start(false) })
-		case idEnglish, idGerman:
-			chooseLanguage(home, map[uintptr]string{idEnglish: "en", idGerman: "de"}[wParam&0xffff])
-			show(nimModify)
 		case idInfo:
 			go info()
 		case idQuit:
@@ -456,6 +454,11 @@ func proc(wnd, msg, wParam, lParam uintptr) uintptr {
 				shellNotify.Call(nimDelete, uintptr(unsafe.Pointer(&icon)))
 				os.Exit(0)
 			})
+		default:
+			if i := int(wParam&0xffff) - idLanguage; i >= 0 && i < len(languages) {
+				chooseLanguage(home, languages[i].code)
+				show(nimModify)
+			}
 		}
 	case msg == wmEndSession && wParam != 0: // signing out or shutting down
 		lock.Lock()
@@ -480,9 +483,28 @@ func main() {
 		return
 	}
 	home = filepath.Dir(self)
+	installed := ""
+	if local := os.Getenv("LOCALAPPDATA"); local != "" {
+		installed = filepath.Join(local, "AVSwitch")
+	}
+	build := buildOf(home)
+	if ask, used := askFirst(home, installed, build); ask {
+		proposed := language(home)
+		code, ok := askLanguage(proposed)
+		switch {
+		case ok:
+			picked = code
+		case used:
+			picked = proposed // an upgrade goes on in the language it had
+		default:
+			return // a new installation, closed: nothing was done, asked again next time
+		}
+	}
 	if offerInstall() {
 		return
 	}
+	keepLanguage(home, build) // only now: a data folder says that this folder is in use
+	picked = ""               // from here on the file counts: the menu changes it
 	// a second start (the icon pinned to the taskbar) only shows the app
 	_, _, busy := createMutex.Call(0, 0, ptr(`Local\AVSwitchLauncher`))
 	if busy == syscall.ERROR_ALREADY_EXISTS && !replaceOther() {

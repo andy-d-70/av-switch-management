@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 30" width="50" height="30">
+  <path fill="#fff" d="M0 0h50v30H0z"/>
+  <g transform="translate(25 15) rotate(33.69)"><circle r="7.5" fill="#0047a0"/><path fill="#cd2e3a" d="M-7.5 0a7.5 7.5 0 0 1 15 0z"/><circle cx="-3.75" r="3.75" fill="#cd2e3a"/><circle cx="3.75" r="3.75" fill="#0047a0"/></g>
+  <path fill="#000" transform="translate(25 15) rotate(213.69)" d="M11.25 -3.75h1.25v7.5h-1.25zM13.125 -3.75h1.25v7.5h-1.25zM15 -3.75h1.25v7.5h-1.25z"/>
+  <path fill="#000" transform="translate(25 15) rotate(-33.69)" d="M11.25 -3.75h1.25v3.4375h-1.25zM11.25 0.3125h1.25v3.4375h-1.25zM13.125 -3.75h1.25v7.5h-1.25zM15 -3.75h1.25v3.4375h-1.25zM15 0.3125h1.25v3.4375h-1.25z"/>
+  <path fill="#000" transform="translate(25 15) rotate(146.31)" d="M11.25 -3.75h1.25v7.5h-1.25zM13.125 -3.75h1.25v3.4375h-1.25zM13.125 0.3125h1.25v3.4375h-1.25zM15 -3.75h1.25v7.5h-1.25z"/>
+  <path fill="#000" transform="translate(25 15) rotate(33.69)" d="M11.25 -3.75h1.25v3.4375h-1.25zM11.25 0.3125h1.25v3.4375h-1.25zM13.125 -3.75h1.25v3.4375h-1.25zM13.125 0.3125h1.25v3.4375h-1.25zM15 -3.75h1.25v3.4375h-1.25zM15 0.3125h1.25v3.4375h-1.25z"/>
+</svg>

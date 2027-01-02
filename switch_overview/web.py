@@ -145,7 +145,7 @@ class WebCfg(BaseModel):
 
 class Language(BaseModel):
     model_config = {"extra": "forbid"}
-    language: Literal["en", "de"]
+    language: Literal[winport.LANGUAGES]
 
 
 class Login(BaseModel):

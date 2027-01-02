@@ -2981,7 +2981,8 @@ async function live(sites, sw) {
     if (document.hidden || document.querySelector("dialog[open], [popover]:popover-open") || document.activeElement?.matches("select")) continue;
     const next = await api(`/api/switches/${encodeURIComponent(sw.id)}?live=true`).catch(() => null);
     if (!next || !alive()) continue;
-    if (next.last_poll === shown.last_poll) continue;
+    // a new poll, or an access check that has finished meanwhile
+    if (next.last_poll === shown.last_poll && JSON.stringify(next.access) === JSON.stringify(shown.access)) continue;
     const before = new Map((shown.data?.ports || []).map((p) => [p.port, portState(p)]));
     viewed.changed = (next.data?.ports || []).filter((p) => before.has(p.port) && before.get(p.port) !== portState(p)).map((p) => p.port);
     shown = next;

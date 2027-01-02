@@ -361,6 +361,16 @@ pre_backup() {
 # --- permissions -------------------------------------------------------------
 # Warns, changes nothing. Runs before anything below sets an owner or mode, which would hide it.
 perm_warnings=0
+# backups kept by --uninstall --purge belong to an account that is gone: no finding, the new account gets them below
+left_by_purge() {
+    [[ -d $BACKUP_DIR ]] && ! id -u "$1" >/dev/null 2>&1 && [[ $(stat -c %U "$BACKUP_DIR") == UNKNOWN ]]
+}
+# adopt_backups USER GROUP - only what no account owns; -h: a link itself, never what it points to
+adopt_backups() {
+    [[ -d $BACKUP_DIR && ! -L $BACKUP_DIR ]] || return 0
+    find "$BACKUP_DIR" -nouser -exec chown -h "$1:$2" {} +
+}
+
 # perm PATH OWNER GROUP MODE - MODE is the most that is expected; the group counts if it has rights
 perm() {
     local mode owner group
@@ -416,11 +426,13 @@ check_permissions() {
     for file in "$STATE_DIR"/{data.db,data.db-wal,data.db-shm,otp.key}; do      # only names the app makes
         perm "$file" "$user" "$group" 600
     done
-    perm "$BACKUP_DIR" "$user" "$group" 700
-    for file in "$BACKUP_DIR"/*.enc; do
-        [[ ${file##*/} =~ ^backup-[0-9]{8}-[0-9]{6}(-pre-upgrade)?\.tar\.gz\.enc$ ]] || continue
-        perm "$file" "$user" "$group" 600
-    done
+    if ! left_by_purge "$user"; then
+        perm "$BACKUP_DIR" "$user" "$group" 700
+        for file in "$BACKUP_DIR"/*.enc; do
+            [[ ${file##*/} =~ ^backup-[0-9]{8}-[0-9]{6}(-pre-upgrade)?\.tar\.gz\.enc$ ]] || continue
+            perm "$file" "$user" "$group" 600
+        done
+    fi
     # the whole installation: nobody but root may change what runs, nothing of the data may be open to others
     perm_tree "program files that the service account or others could change (they run with its rights)" \
         "sudo chown -R root:root $APP_DIR && sudo chmod -R go-w $APP_DIR   (not $BACKUP_DIR)" \
@@ -428,9 +440,11 @@ check_permissions() {
     perm_tree "files in $STATE_DIR that others can read or change, or that belong to another account" \
         "sudo chown -R $user:$group $STATE_DIR && sudo chmod -R go-rwx $STATE_DIR" \
         "$STATE_DIR" ! -type l ! -name cert.pem '(' ! -user "$user" -o -perm /077 ')'
-    perm_tree "files in $BACKUP_DIR that others can read or change, or that belong to another account" \
-        "sudo chown -R $user:$group $BACKUP_DIR && sudo chmod -R go-rwx $BACKUP_DIR" \
-        "$BACKUP_DIR" ! -type l '(' ! -user "$user" -o -perm /077 ')'
+    if ! left_by_purge "$user"; then
+        perm_tree "files in $BACKUP_DIR that others can read or change, or that belong to another account" \
+            "sudo chown -R $user:$group $BACKUP_DIR && sudo chmod -R go-rwx $BACKUP_DIR" \
+            "$BACKUP_DIR" ! -type l '(' ! -user "$user" -o -perm /077 ')'
+    fi
     perm_tree "files in $ETC_DIR that others can read or change (only the SSH host list may be world-readable)" \
         "sudo chmod o-rwx <file>" \
         "$ETC_DIR" ! -type l ! -name backup_known_hosts ! -name '*.pub' ! -name .asked -perm /007
@@ -870,6 +884,7 @@ if ! id -u "$SVC_USER" >/dev/null 2>&1; then
     echo "creating system user and group '$SVC_USER'"
     useradd --system --user-group --home-dir "$STATE_DIR" --shell /usr/sbin/nologin "$SVC_USER"
 fi
+adopt_backups "$SVC_USER" "$SVC_GROUP"
 install -d -m 750 -o root -g "$SVC_GROUP" "$ETC_DIR"
 install -d -m 700 -o "$SVC_USER" -g "$SVC_GROUP" "$STATE_DIR"
 install -d -m 750 -o "$SVC_USER" -g "$SVC_GROUP" "$LOG_DIR"

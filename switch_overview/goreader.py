@@ -10,18 +10,38 @@ import json
 import logging
 import os
 import subprocess
+import sys
 import threading
+from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
-PROGRAM = os.environ.get("SWITCH_OVERVIEW_GOSNMP", "")
+NO_WINDOW = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if sys.platform == "win32" else {}
+
+
+def _shipped() -> str:
+    """The reader in the Windows app, if it starts: where something blocks it, the app reads with pysnmp."""
+    path = Path(__file__).resolve().parent.parent / "snmp-reader.exe"
+    if sys.platform != "win32" or not path.is_file():
+        return ""
+    try:                                    # with nothing to read it ends at once
+        subprocess.run([str(path)], input=b"", capture_output=True, timeout=30, check=True, **NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as exc:
+        logging.getLogger(__name__).warning("the SNMP reader %s does not start, reading without it: %s", path, exc)
+        return ""
+    return str(path)
+
+
+PROGRAM = os.environ.get("SWITCH_OVERVIEW_GOSNMP", "") or _shipped()
 
 
 class _Helper:
     """One process for all threads and event loops of the app: a thread reads the answers and wakes who waits."""
 
     def __init__(self, program: str):
-        self.process = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        # the Windows app has no console: none is opened for the reader, and there is no error stream to hand on
+        extra = {**NO_WINDOW, "stderr": subprocess.DEVNULL} if NO_WINDOW else {}
+        self.process = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, **extra)
         self.waiting: dict[int, tuple[asyncio.AbstractEventLoop, asyncio.Future]] = {}
         self.lock = threading.Lock()                # guards waiting and alive; never held during a write or read
         self.writing = threading.Lock()             # one request at a time into the pipe

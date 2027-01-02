@@ -2,6 +2,7 @@
 import getpass
 import grp
 import os
+import pwd
 import shutil
 import subprocess
 import tempfile
@@ -40,6 +41,26 @@ class PermissionTest(unittest.TestCase):
                                  capture_output=True, text=True).stdout
             self.assertIn("is a link", out)
             self.assertNotIn("sudo", out)
+
+    @unittest.skipUnless(os.geteuid() == 0, "needs root to leave files to an account that does not exist")
+    def test_backups_left_by_a_purge_go_to_the_new_account(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            backups, outside = Path(tmp, "backups"), Path(tmp, "outside")
+            backups.mkdir()
+            outside.write_text("x")
+            kept = backups / "backup.enc"
+            kept.write_text("x")
+            (backups / "link").symlink_to(outside)
+            for path in (backups, kept, backups / "link"):
+                os.chown(path, 987654, 987654, follow_symlinks=False)
+            os.chown(outside, 987654, 987654)
+            script = (f'set -euo pipefail\nBACKUP_DIR=$1\n{PART}\nif left_by_purge no-such-account; then echo left; fi\n'
+                      'if left_by_purge root; then echo wrong; fi\nadopt_backups nobody "$(id -gn nobody)"')
+            out = subprocess.run(["bash", "-c", script, "-", str(backups)], check=True, capture_output=True, text=True).stdout
+            self.assertEqual(out, "left\n")
+            nobody = pwd.getpwnam("nobody").pw_uid
+            self.assertEqual({p.lstat().st_uid for p in (backups, kept, backups / "link")}, {nobody})
+            self.assertEqual(outside.stat().st_uid, 987654)                # the link was not followed
 
     def tree(self, *find):
         tmp = tempfile.TemporaryDirectory()

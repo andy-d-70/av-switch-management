@@ -7,6 +7,16 @@ exactly as its version (e.g. `0.1.5-beta`): the program opens the section of the
 Under it, a line `Released: 2026-12-09` gives the date shown next to the version.
 Notes for what is not released yet go under `Unreleased`; rename it to the version at the release.
 
+## Unreleased
+
+### Eleven more languages
+Spanish, French, Italian, Dutch, Polish, Portuguese (Brazil and Portugal), Vietnamese, Japanese, Korean and Chinese
+(Simplified) join English and German: on the pages, in the Windows app and in the mails. Choose one in the account menu.
+Installing or upgrading the Windows app asks for the language; the one in use is preselected.
+
+**Native speakers wanted:** nobody who speaks these languages has checked the translations yet. If a word is wrong or
+reads oddly, please tell us: "Report a bug or idea" in the account menu.
+
 ## 0.3.3-beta
 Released: 2026-12-31
 

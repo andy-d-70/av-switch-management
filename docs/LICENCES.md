@@ -38,7 +38,8 @@ folder. On Linux the packages are fetched at installation and carry their licenc
 - libyaml, inside PyYAML: MIT
 - Rust crates, inside bcrypt, cryptography and pydantic_core: MIT, Apache-2.0, BSD, Zlib, Unicode-3.0 (where a crate
   offers a choice that includes a copyleft licence, the permissive one is used)
-- Go runtime, inside AVSwitch.exe: BSD-3-Clause
+- Go runtime, inside AVSwitch.exe and the SNMP reader: BSD-3-Clause
+- gosnmp 1.47.0, inside the SNMP reader: BSD-2-Clause, with parts from the Go authors under BSD-3-Clause
 - Microsoft Visual C++ runtime and Microsoft Distributable Code: Microsoft's terms, see below
 - IEEE OUI public listing (vendor names), from Debian's package ieee-data: public domain
 
