@@ -8,7 +8,7 @@ folder. On Linux the packages are fetched at installation and carry their licenc
 
 - annotated-doc 0.0.7: MIT
 - annotated-types 0.8.0: MIT
-- anyio 4.16.0: MIT
+- anyio 4.17.0: MIT
 - bcrypt 5.1.0: Apache-2.0
 - cffi 2.1.1: MIT-0
 - click 8.5.1: BSD-3-Clause
@@ -25,7 +25,7 @@ folder. On Linux the packages are fetched at installation and carry their licenc
 - pysnmp 7.1.38: BSD-2-Clause
 - PyYAML 6.0.5: MIT
 - segno 1.6.6: BSD-3-Clause
-- starlette 1.10.0: BSD-3-Clause
+- starlette 1.11.2: BSD-3-Clause
 - typing-inspection 0.4.5: MIT
 - typing_extensions 4.16.0: PSF-2.0
 - uvicorn 0.57.0: BSD-3-Clause

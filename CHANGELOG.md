@@ -2,6 +2,10 @@
 
 Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 
+## 0.3.5-beta (2027-01-02)
+
+- Security fixes in the web server libraries (starlette 1.11.2, anyio 4.17.0)
+
 ## 0.3.4-beta (2027-01-02)
 
 + Languages: Spanish, French, Italian, Dutch, Polish, Portuguese, Vietnamese, Japanese, Korean and Chinese (Simplified)

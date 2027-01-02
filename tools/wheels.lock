@@ -2,7 +2,7 @@
 # after a version change: then compare the new lines with the hashes on pypi.org before committing.
 6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6  annotated_doc-0.0.7-py3-none-any.whl
 f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0  annotated_types-0.8.0-py3-none-any.whl
-c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026  anyio-4.16.0-py3-none-any.whl
+211f4001d0faeb9c51acbb0555f063aa074a1b19f93ae577af258c1a4b6db765  anyio-4.17.0-py3-none-any.whl
 d9e79c79748f58817e1b74dcf9b6d838b6079e4b6a5065bb8a2dd8dcc4e62629  bcrypt-5.1.0-cp39-abi3-win_amd64.whl
 1aa5645c30469b09530c4ebca77ebf8f17618293c58f8549cb1a543a50236e7d  cffi-2.1.1-cp313-cp313-win_amd64.whl
 8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37  click-8.5.1-py3-none-any.whl
@@ -20,7 +20,7 @@ d34c0d4dd4a318f2be788a60a972c3a1ed5da0155a7c06d6dd810dc5d60ad704  pydantic_core-
 215a8351169ece2b45f26f9d46e6c91f54bcc3ff4b498e9e11c745d95e0b0d5e  pysnmp-7.1.38-py3-none-any.whl
 3070a496f8da53a60a49c809704bb9114f12ddada9eac7c5adabf7b41dd62230  pyyaml-6.0.5-cp313-cp313-win_amd64.whl
 28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7  segno-1.6.6-py3-none-any.whl
-478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4  starlette-1.10.0-py3-none-any.whl
+90b90d0111f9dee1411d613b4a57efb31e6cd8c3f506efddd5f7b15dd32e1aa1  starlette-1.11.2-py3-none-any.whl
 481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8  typing_extensions-4.16.0-py3-none-any.whl
 bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39  typing_inspection-0.4.5-py3-none-any.whl
 b43db6f4fd31710c256e4f026f06c04a3a299e41941894a5ceba3b96c137e374  uvicorn-0.57.0-py3-none-any.whl

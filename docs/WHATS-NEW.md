@@ -7,6 +7,12 @@ exactly as its version (e.g. `0.1.5-beta`): the program opens the section of the
 Under it, a line `Released: 2026-12-09` gives the date shown next to the version.
 Notes for what is not released yet go under `Unreleased`; rename it to the version at the release.
 
+## 0.3.5-beta
+Released: 2027-01-02
+
+### Security update
+Two libraries under the web server are updated because of published security notes. There is nothing to set up.
+
 ## 0.3.4-beta
 Released: 2027-01-02
 
