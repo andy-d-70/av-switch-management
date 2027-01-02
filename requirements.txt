@@ -1,6 +1,6 @@
 # Runtime dependencies, pinned (incl. transitive). Update deliberately and re-test.
 # SNMP / config
-pysnmp==7.1.36
+pysnmp==7.1.38
 pyasn1==0.6.5
 cryptography==51.0.1     # SNMPv3 encryption (pysnmp)
 cffi==2.1.1

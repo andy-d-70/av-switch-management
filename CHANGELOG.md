@@ -11,6 +11,7 @@ Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 - Live view updates the access lights of a switch page
 - install.sh: restoring after a purge no longer warns about permissions
 - German: the reasons the server gives are translated too
+- Security fixes in the SNMP library (pysnmp 7.1.38)
 ~ Windows: installing and updating is much faster
 ~ "Updating switch" is shown in the top bar; the page no longer moves when it goes
 ~ Windows: the app reads the switches with the Go reader too

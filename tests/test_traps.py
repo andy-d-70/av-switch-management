@@ -7,8 +7,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from pyasn1.codec.ber import encoder
 from pysnmp.hlapi.v3arch import asyncio as hl
+from pysnmp.proto.mpmod import rfc3412
 from pysnmp.proto.api import v2c
+from pysnmp.proto.secmod.rfc3414 import service as usm_service
 from starlette.testclient import TestClient
 
 from switch_overview import auth, config, store, traps, web
@@ -146,6 +149,40 @@ class TrapTest(unittest.TestCase):
             await asyncio.sleep(0.3)
             sender.close_dispatcher()
         asyncio.run(go())
+
+    def forge(self, number, flags, port_number):
+        """A trap with an empty user name, no keys at all and another engine id, claiming to be protected."""
+        pdu = v2c.TrapPDU()
+        v2c.apiTrapPDU.set_defaults(pdu)
+        v2c.apiTrapPDU.set_varbinds(pdu, [
+            ((1, 3, 6, 1, 6, 3, 1, 1, 4, 1, 0), v2c.ObjectIdentifier(traps.LINK_DOWN)),
+            (v2c.ObjectIdentifier(traps.IF_INDEX + str(port_number)), v2c.Integer32(port_number)),
+            (v2c.ObjectIdentifier(traps.IF_ADMIN + str(port_number)), v2c.Integer32(1))])
+        msg = rfc3412.SNMPv3Message()
+        msg["msgVersion"] = 3
+        head = msg["msgGlobalData"]
+        head["msgID"], head["msgMaxSize"], head["msgFlags"], head["msgSecurityModel"] = 7, 65507, bytes([flags]), 3
+        usm = usm_service.UsmSecurityParameters()
+        for i, value in enumerate((bytes.fromhex("8000000009999999"), 1, 1, b"", bytes(48), bytes(8))):
+            usm.setComponentByPosition(i, value)
+        msg["msgSecurityParameters"] = encoder.encode(usm)
+        scoped = msg["msgData"]["plaintext"]
+        scoped["contextEngineId"], scoped["contextName"] = bytes.fromhex("8000000009999999"), b""
+        scoped["data"].setComponentByType(pdu.tagSet, pdu, verifyConstraints=False, matchTags=False, matchConstraints=False)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.sendto(encoder.encode(msg), ("127.0.0.1", number))
+
+        async def settle():
+            await asyncio.sleep(0.5)
+        self.portal.call(settle)
+
+    def test_a_forged_trap_without_user_and_keys_does_nothing(self):
+        number = self.enable()["port"]
+        self.ports[2]["oper"] = "down"
+        for flags in (1, 3):                               # "authenticated", "authenticated and encrypted"
+            self.forge(number, flags, 3)
+        self.assertEqual(self.events(self.admin), [])
+        self.assertGreaterEqual(self.monitor.counters["rejected"] + self.monitor.counters["weak"], 1)
 
     def test_only_authenticated_and_encrypted_traps_from_a_switch_count(self):
         shown = self.enable()

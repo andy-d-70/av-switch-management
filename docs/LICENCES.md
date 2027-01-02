@@ -22,7 +22,7 @@ folder. On Linux the packages are fetched at installation and carry their licenc
 - pydantic 2.14.4: MIT
 - pydantic_core 2.50.5: MIT
 - PyJWT 2.15.1: MIT
-- pysnmp 7.1.36: BSD-2-Clause
+- pysnmp 7.1.38: BSD-2-Clause
 - PyYAML 6.0.5: MIT
 - segno 1.6.6: BSD-3-Clause
 - starlette 1.10.0: BSD-3-Clause
