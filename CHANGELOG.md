@@ -2,9 +2,9 @@
 
 Per version: `+` feature added, `-` bug fixed, `~` change. One line each.
 
-## Unreleased
+## 0.3.4-beta (2027-01-02)
 
-+ Spanish, French, Italian, Dutch, Polish, Portuguese, Vietnamese, Japanese, Korean and Chinese (Simplified)
++ Languages: Spanish, French, Italian, Dutch, Polish, Portuguese, Vietnamese, Japanese, Korean and Chinese (Simplified)
 + Windows: installing and upgrading ask for the language
 - The Refresh button in the top bar checks the access lights of a switch page too
 - Front panel: its buttons are no longer cut off

@@ -1,5 +1,8 @@
 # Contributing
 
+**Translations:** a wrong or odd text in your language? Open an issue with the form
+[Translation](https://github.com/andy-d-70/av-switch-management/issues/new?template=translation.yml).
+
 Bug reports are very welcome, above all from switch models and firmware that are listed
 as not yet verified in the [README](README.md). For code changes, please open an issue
 first so we can agree on the approach.
